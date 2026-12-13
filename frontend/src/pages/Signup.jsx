@@ -39,15 +39,17 @@ export default function Signup() {
     setLoading(true)
 
     try {
-      const res = await authApi.sendOtp({ email: form.email.trim() })
+      const cleanEmail = form.email.trim().toLowerCase()
+      const res = await authApi.sendOtp({ email: cleanEmail, intent: 'signup' })
       if (res.success) {
         navigate('/otp-verify', { 
           state: { 
-            email: form.email.trim(), 
+            email: res.email || cleanEmail, 
             name: form.name.trim(), 
             phone: cleanPhone,
             password: form.password, 
-            next: '/home' 
+            next: '/home',
+            intent: 'signup'
           } 
         })
       } else {

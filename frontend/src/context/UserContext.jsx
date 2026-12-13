@@ -143,7 +143,8 @@ export function UserProvider({ children }) {
 
   const signup = async ({ name, email, password, phone }) => {
     try {
-      const res = await authApi.register({ name, email, password, phone })
+      const cleanEmail = String(email || '').trim().toLowerCase()
+      const res = await authApi.register({ name: String(name || '').trim(), email: cleanEmail, password, phone })
       if (res?.token && res?.user) {
         safeSetItem(TOKEN_KEY, res.token)
         safeSetItem(STORAGE_KEY, res.user)
@@ -159,7 +160,8 @@ export function UserProvider({ children }) {
 
   const login = async ({ email, password }) => {
     try {
-      const res = await authApi.login({ email, password })
+      const cleanEmail = String(email || '').trim().toLowerCase()
+      const res = await authApi.login({ email: cleanEmail, password })
       if (res?.token && res?.user) {
         safeSetItem(TOKEN_KEY, res.token)
         safeSetItem(STORAGE_KEY, res.user)

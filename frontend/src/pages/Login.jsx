@@ -1,30 +1,34 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Mail, Lock, Eye, EyeOff } from 'lucide-react'
+import { Mail, Lock, Eye, EyeOff, CheckCircle2 } from 'lucide-react'
 import { useUser } from '../context/UserContext.jsx'
 import { GoogleLogin } from '@react-oauth/google'
 
 export default function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { login, loginWithGoogle } = useUser()
-  const [form, setForm] = useState({ email: '', password: '' })
+  const [form, setForm] = useState({ email: location.state?.email || '', password: '' })
   const [showPw, setShowPw] = useState(false)
   const [error, setError] = useState('')
+  const [successMsg, setSuccessMsg] = useState(location.state?.successMessage || '')
   const [loading, setLoading] = useState(false)
 
   const submit = async (e) => {
     e.preventDefault()
     e.stopPropagation()
     if (loading) return
-    if (!form.email.trim() || !form.password) {
+    const cleanEmail = form.email.trim().toLowerCase()
+    if (!cleanEmail || !form.password) {
       setError('Please enter your email and password.')
       return
     }
     setError('')
+    setSuccessMsg('')
     setLoading(true)
     const res = await login({
-      email: form.email.trim(),
+      email: cleanEmail,
       password: form.password,
     })
     if (res.success) {
@@ -77,6 +81,13 @@ export default function Login() {
         <h1 className="text-2xl font-black text-fit-text font-display mb-1">Welcome Back, Athlete</h1>
         <p className="text-fit-muted text-xs mb-6">Sign in to track orders, routines &amp; custom AI diets.</p>
 
+        {successMsg && (
+          <div className="mb-4 flex items-center gap-2 text-emerald-500 dark:text-emerald-400 text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2.5">
+            <CheckCircle2 size={15} className="shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
         <form onSubmit={submit} noValidate className="space-y-4">
           <div>
             <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Email Address</label>
@@ -86,9 +97,14 @@ export default function Login() {
                 type="email"
                 inputMode="email"
                 autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
                 placeholder="athlete@fitkart.app"
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, email: e.target.value })
+                  if (error) setError('')
+                }}
                 className="input-field text-xs pl-10"
               />
             </div>

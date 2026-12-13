@@ -8,80 +8,130 @@ import { OAuth2Client } from 'google-auth-library';
 import { logAuditEvent } from '../utils/auditLogger.js';
 import { sanitizeIndianPhone, isValidIndianPhone } from '../utils/phoneValidator.js';
 
+const normalizeEmailInput = (rawEmail = '') => {
+  const clean = String(rawEmail).trim().toLowerCase();
+  if (!clean) return { cleanEmail: '', canonicalEmail: '' };
+  const canonical = clean.includes('@') ? clean : `${clean}@gmail.com`;
+  return { cleanEmail: clean, canonicalEmail: canonical };
+};
+
 export const sendOtp = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ message: 'Email is required.' });
-
-    // Check if user already exists (for signup flow)
-    const existingUser = await User.findOne({ email });
-    if (existingUser && req.path.includes('register')) {
-      return res.status(400).json({ message: 'Email already registered.' });
+    const { email, intent } = req.body;
+    const { cleanEmail, canonicalEmail } = normalizeEmailInput(email);
+    if (!cleanEmail) return res.status(400).json({ message: 'Email is required.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(canonicalEmail)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
     }
 
-    // Rate Limiting: Check if there's an existing OTP requested recently (e.g., within the last 60 seconds)
-    const existingOtp = await Otp.findOne({ email });
+    const existingUser = await User.findOne({
+      $or: [
+        { email: cleanEmail },
+        { email: canonicalEmail },
+        { email: `${cleanEmail}@fitkart.com` },
+        { email: `${cleanEmail}@fitkart.app` }
+      ]
+    });
+
+    if (intent === 'signup' && existingUser) {
+      return res.status(400).json({ message: 'An account with this email already exists. Please sign in or use Forgot Password.' });
+    }
+
+    if (intent === 'reset' && !existingUser) {
+      return res.status(404).json({ message: 'No account found with this email address. Please check your email or sign up.' });
+    }
+
+    const otpEmail = (intent === 'reset' && existingUser) ? existingUser.email.toLowerCase() : canonicalEmail;
+
+    // Rate Limiting: 30s cooldown (matching frontend countdown timer)
+    const existingOtp = await Otp.findOne({ email: otpEmail });
     if (existingOtp) {
-      const timeSinceCreation = Date.now() - new Date(existingOtp.createdAt).getTime();
-      if (timeSinceCreation < 60000) { // 60 seconds
-        return res.status(429).json({ message: 'Please wait a minute before requesting a new OTP.' });
+      const elapsedMs = Date.now() - new Date(existingOtp.createdAt).getTime();
+      if (elapsedMs < 30000) {
+        const waitSec = Math.max(1, Math.ceil((30000 - elapsedMs) / 1000));
+        return res.status(429).json({ message: `Please wait ${waitSec}s before requesting a new OTP.` });
       }
-      // Invalidate the previous OTP by deleting it
-      await Otp.deleteOne({ email });
+      await Otp.deleteOne({ email: otpEmail });
     }
 
     // Generate secure random 4-digit OTP
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
-    
+
     // Store OTP in database with 5 minute expiration
     await Otp.create({
-      email,
+      email: otpEmail,
       otp,
       expiresAt: new Date(Date.now() + 5 * 60 * 1000)
     });
 
-    // Try sending email using real SMTP
+    const isReset = intent === 'reset';
+    const subject = isReset
+      ? 'FitKart - Password Reset Verification Code'
+      : 'FitKart - Your Verification Code';
+    const textBody = isReset
+      ? `FitKart Password Reset\n\nYour 4-digit verification code is: ${otp}\n\nThis code expires in 5 minutes. If you did not request a password reset, please ignore this email.`
+      : `Welcome to FitKart!\n\nYour 4-digit verification code is: ${otp}\n\nThis code will expire in 5 minutes.`;
+    const htmlBody = `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
+        <h2 style="margin: 0 0 12px; color: #111827; font-size: 20px;">FitKart Verification Code</h2>
+        <p style="margin: 0 0 16px; color: #4b5563; font-size: 14px; line-height: 1.5;">
+          ${isReset ? 'Use the verification code below to reset your FitKart password:' : 'Welcome to FitKart! Use the verification code below to verify your email:'}
+        </p>
+        <div style="background: #f3f4f6; border-radius: 10px; padding: 16px; text-align: center; margin-bottom: 16px;">
+          <span style="font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #059669;">${otp}</span>
+        </div>
+        <p style="margin: 0; color: #6b7280; font-size: 12px;">This code expires in 5 minutes. Do not share it with anyone.</p>
+      </div>
+    `;
+
     const mailOptions = {
-      from: process.env.EMAIL_USER || 'FitKart <no-reply@fitkart.app>',
-      to: email,
-      subject: 'FitKart - Your Verification Code',
-      text: `Welcome to FitKart! Your 4-digit verification code is: ${otp}\n\nThis code will expire in 5 minutes.`
+      from: process.env.EMAIL_USER ? `"FitKart" <${process.env.EMAIL_USER}>` : 'FitKart <no-reply@fitkart.app>',
+      to: otpEmail,
+      subject,
+      text: textBody,
+      html: htmlBody
     };
 
     try {
-      console.log(`\n========================================`);
-      console.log(`🔑 OTP: The OTP for ${email} is: ${otp} 🔑`);
-      console.log(`========================================\n`);
-
       let emailSent = false;
+      let deliveryChannel = '';
 
-      // Primary: Use Nodemailer (Gmail SMTP) to send email
-      try {
-        await transporter.sendMail(mailOptions);
-        console.log(`[OTP] Email sent successfully via Nodemailer to ${email}`);
-        emailSent = true;
-      } catch (smtpErr) {
-        console.error('[Nodemailer Error]:', smtpErr.message);
+      // Primary: Use Nodemailer (Gmail SMTP) if configured
+      if (process.env.EMAIL_USER && process.env.EMAIL_PASS && !process.env.EMAIL_PASS.includes('put_your')) {
+        try {
+          await transporter.sendMail(mailOptions);
+          console.log(`[OTP] Email sent via Nodemailer to ${otpEmail}`);
+          emailSent = true;
+          deliveryChannel = 'smtp';
+        } catch (smtpErr) {
+          console.error('[Nodemailer Error]:', smtpErr.message);
+        }
       }
 
-      // Fallback: Use Google Apps Script if Nodemailer fails
+      // Fallback: Use Google Apps Script webhook (bypasses Render free-tier SMTP port block)
       if (!emailSent) {
         try {
-          const gasUrl = "https://script.google.com/macros/s/AKfycbwyiO5Fb0yE3sNHZOoLxJ5HhIhcuzKU68QeFII9KXAOt1rmG8-bxa2pjI8utPzqQ5DL/exec";
+          const gasUrl = process.env.GAS_EMAIL_URL || "https://script.google.com/macros/s/AKfycbwyiO5Fb0yE3sNHZOoLxJ5HhIhcuzKU68QeFII9KXAOt1rmG8-bxa2pjI8utPzqQ5DL/exec";
           const gasRes = await fetch(gasUrl, {
             method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              to: email,
+              to: otpEmail,
               subject: mailOptions.subject,
-              text: mailOptions.text
-            })
+              text: mailOptions.text,
+              html: mailOptions.html
+            }),
+            signal: AbortSignal.timeout(10000)
           });
-          const gasData = await gasRes.json();
-          if (gasData.success) {
-            console.log(`[OTP] Email sent successfully via GAS fallback to ${email}`);
+          const gasText = await gasRes.text();
+          let gasData = {};
+          try { gasData = JSON.parse(gasText); } catch {}
+          if (gasRes.ok && gasData.success) {
+            console.log(`[OTP] Email sent via GAS webhook to ${otpEmail}`);
             emailSent = true;
+            deliveryChannel = 'gas';
           } else {
-            console.error(`[OTP] GAS fallback also failed:`, gasData.error);
+            console.error('[GAS Fallback Failed]:', gasRes.status, gasText.slice(0, 200));
           }
         } catch (gasErr) {
           console.error('[GAS Fallback Error]:', gasErr.message);
@@ -89,11 +139,22 @@ export const sendOtp = async (req, res) => {
       }
 
       if (!emailSent) {
-        console.error(`[OTP] WARNING: Could not send OTP email to ${email} via any method`);
+        await Otp.deleteOne({ email: otpEmail });
+        console.error(`[OTP] WARNING: Could not send OTP email to ${otpEmail} via any method`);
+        return res.status(502).json({
+          success: false,
+          message: 'Could not deliver OTP email right now. Please try again in a moment.'
+        });
       }
 
-      res.json({ success: true, message: 'OTP sent successfully to your email.' });
+      res.json({
+        success: true,
+        message: 'OTP sent successfully to your email.',
+        email: otpEmail,
+        channel: deliveryChannel
+      });
     } catch (err) {
+      await Otp.deleteOne({ email: otpEmail }).catch(() => {});
       console.error('[Send OTP Logic Error]:', err);
       res.status(500).json({ message: 'Error initiating OTP email.' });
     }
@@ -106,40 +167,55 @@ export const sendOtp = async (req, res) => {
 export const verifyOtp = async (req, res) => {
   try {
     const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ message: 'Email and OTP are required.' });
+    const { cleanEmail, canonicalEmail } = normalizeEmailInput(email);
+    const cleanOtp = String(otp || '').trim();
+    if (!cleanEmail || !cleanOtp) return res.status(400).json({ message: 'Email and OTP are required.' });
 
-    const storedOtp = await Otp.findOne({ email });
-    
+    const storedOtp = await Otp.findOne({
+      $or: [{ email: cleanEmail }, { email: canonicalEmail }]
+    });
+
     if (!storedOtp) {
       return res.status(400).json({ message: 'OTP expired or not found. Please request a new one.' });
     }
 
     if (Date.now() > new Date(storedOtp.expiresAt).getTime()) {
-      await Otp.deleteOne({ email });
+      await Otp.deleteOne({ _id: storedOtp._id });
       return res.status(400).json({ message: 'OTP has expired. Please resend.' });
     }
 
     // Rate Limiting: Max 3 failed attempts
     if (storedOtp.attempts >= 3) {
-      await Otp.deleteOne({ email });
+      await Otp.deleteOne({ _id: storedOtp._id });
       return res.status(400).json({ message: 'Too many failed attempts. Please request a new OTP.' });
     }
 
     // Verify hashed OTP
-    const isMatch = await storedOtp.matchOtp(otp);
+    const isMatch = await storedOtp.matchOtp(cleanOtp);
     if (!isMatch) {
       storedOtp.attempts += 1;
       await storedOtp.save();
-      return res.status(400).json({ message: 'Invalid OTP. Please try again.' });
+      const remaining = Math.max(0, 3 - storedOtp.attempts);
+      return res.status(400).json({
+        message: remaining > 0
+          ? `Invalid OTP. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+          : 'Invalid OTP. Maximum attempts reached. Please resend a new code.'
+      });
     }
 
+    const verifiedEmail = storedOtp.email.toLowerCase();
+
     // Verification succeeds: Invalidate (delete) the OTP so it can only be used once
-    await Otp.deleteOne({ email });
-    
-    // Generate a temporary token for password reset if needed
-    const resetToken = jwt.sign({ resetEmail: email }, process.env.JWT_SECRET || 'fitkart_super_secret_jwt_key_2026_fitkart', { expiresIn: '15m' });
-    
-    res.json({ success: true, message: 'OTP verified successfully.', resetToken });
+    await Otp.deleteOne({ _id: storedOtp._id });
+
+    // Generate a temporary token for password reset
+    const resetToken = jwt.sign(
+      { resetEmail: verifiedEmail },
+      process.env.JWT_SECRET || 'fitkart_super_secret_jwt_key_2026_fitkart',
+      { expiresIn: '15m' }
+    );
+
+    res.json({ success: true, message: 'OTP verified successfully.', resetToken, email: verifiedEmail });
   } catch (err) {
     console.error('[Verify OTP Error]:', err.message);
     res.status(500).json({ message: 'Failed to verify OTP.' });
@@ -427,31 +503,7 @@ export const loginUser = async (req, res) => {
     });
 
     if (!user) {
-      // Auto-register athlete if account is new and password is at least 6 characters
-      if (password.length >= 6) {
-        const isFirstUser = (await User.countDocuments({})) === 0;
-        const role = (isFirstUser || userEmail.includes('admin')) ? 'admin' : 'user';
-        const rawName = userEmail.split('@')[0].replace(/[._0-9]/g, ' ').trim();
-        const extractedName = rawName.length > 1
-          ? rawName.replace(/\b\w/g, l => l.toUpperCase())
-          : 'Athlete ' + userEmail.split('@')[0];
-
-        user = await User.create({
-          name: extractedName,
-          email: userEmail,
-          password,
-          role,
-          goal: 'Fitness Maintenance',
-          age: 24,
-          height: 175,
-          startingWeight: 75,
-          currentWeight: 70,
-          targetWeight: 65,
-          activityLevel: 'moderate'
-        });
-      } else {
-        return res.status(401).json({ message: 'No account found with this email. Password must be at least 6 characters to create account.' });
-      }
+      return res.status(401).json({ message: 'No account found with this email. Please check your email or create a free account.' });
     } else {
       const isMatch = await user.matchPassword(password);
       if (!isMatch) {
@@ -559,12 +611,14 @@ export const resetPassword = async (req, res) => {
       return res.status(400).json({ message: 'Password must be at least 6 characters' });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const { cleanEmail, canonicalEmail } = normalizeEmailInput(email);
 
     // Verify reset token
+    let decodedEmail = '';
     try {
       const decoded = jwt.verify(resetToken, process.env.JWT_SECRET || 'fitkart_super_secret_jwt_key_2026_fitkart');
-      if (decoded.resetEmail !== cleanEmail) {
+      decodedEmail = String(decoded.resetEmail || '').trim().toLowerCase();
+      if (decodedEmail !== cleanEmail && decodedEmail !== canonicalEmail) {
         return res.status(400).json({ message: 'Invalid reset token for this email.' });
       }
     } catch (err) {
@@ -573,8 +627,11 @@ export const resetPassword = async (req, res) => {
 
     const user = await User.findOne({
       $or: [
+        { email: decodedEmail },
         { email: cleanEmail },
-        { email: `${cleanEmail}@gmail.com` }
+        { email: canonicalEmail },
+        { email: `${cleanEmail}@fitkart.com` },
+        { email: `${cleanEmail}@fitkart.app` }
       ]
     });
 
@@ -589,6 +646,7 @@ export const resetPassword = async (req, res) => {
     const clientDate = req.headers['x-client-date'] || req.query.date || req.body?.clientDate || getLocalDateString();
 
     res.json({
+      success: true,
       message: 'Password reset successfully',
       token,
       user: formatUserResponse(user, clientDate)
