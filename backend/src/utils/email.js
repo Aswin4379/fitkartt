@@ -172,12 +172,11 @@ export const sendTransactionalEmail = async ({ to, subject, text, html, replyTo:
   const entityRef = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   const transactionalHeaders = {
-    'Auto-Submitted': 'auto-generated',
     'X-Auto-Response-Suppress': 'All',
     'X-Entity-Ref-ID': entityRef
   };
 
-  // 1. Optional HTTPS Transactional API (Resend) — ideal for custom domain SPF/DKIM/DMARC on cloud hosts
+  // 1. Optional HTTPS Transactional APIs (Resend or Brevo) — bypasses Render SMTP block & aligns SPF/DKIM/DMARC
   if (process.env.RESEND_API_KEY && process.env.EMAIL_FROM_EMAIL) {
     try {
       const resendRes = await fetch('https://api.resend.com/emails', {
@@ -206,6 +205,39 @@ export const sendTransactionalEmail = async ({ to, subject, text, html, replyTo:
       console.error('[Resend API Error]:', resendRes.status, errText.slice(0, 200));
     } catch (resendErr) {
       console.error('[Resend API Exception]:', resendErr.message);
+    }
+  }
+
+  if (process.env.BREVO_API_KEY && (process.env.EMAIL_FROM_EMAIL || fromEmail)) {
+    try {
+      const brevoSenderEmail = (process.env.EMAIL_FROM_EMAIL || fromEmail).trim();
+      const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': process.env.BREVO_API_KEY,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { name: fromName, email: brevoSenderEmail },
+          to: [{ email: to }],
+          replyTo: { email: effectiveReplyTo },
+          subject,
+          textContent: text,
+          htmlContent: html,
+          headers: transactionalHeaders
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (brevoRes.ok) {
+        const data = await brevoRes.json().catch(() => ({}));
+        console.log(`[Email] Delivered via Brevo API (${data.messageId || 'ok'}) to ${to}`);
+        return { delivered: true, channel: 'brevo', messageId: data.messageId || entityRef };
+      }
+      const errText = await brevoRes.text().catch(() => '');
+      console.error('[Brevo API Error]:', brevoRes.status, errText.slice(0, 200));
+    } catch (brevoErr) {
+      console.error('[Brevo API Exception]:', brevoErr.message);
     }
   }
 
