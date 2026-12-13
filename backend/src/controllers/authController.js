@@ -3,7 +3,7 @@ import User from '../models/User.js';
 import Otp from '../models/Otp.js';
 import AuditLog from '../models/AuditLog.js';
 import { calculateMetabolicMetrics, getLocalDateString } from '../utils/metabolicEngine.js';
-import transporter from '../utils/email.js';
+import transporter, { buildOtpEmail, sendTransactionalEmail } from '../utils/email.js';
 import { OAuth2Client } from 'google-auth-library';
 import { logAuditEvent } from '../utils/auditLogger.js';
 import { sanitizeIndianPhone, isValidIndianPhone } from '../utils/phoneValidator.js';
@@ -65,80 +65,18 @@ export const sendOtp = async (req, res) => {
     });
 
     const isReset = intent === 'reset';
-    const subject = isReset
-      ? 'FitKart - Password Reset Verification Code'
-      : 'FitKart - Your Verification Code';
-    const textBody = isReset
-      ? `FitKart Password Reset\n\nYour 4-digit verification code is: ${otp}\n\nThis code expires in 5 minutes. If you did not request a password reset, please ignore this email.`
-      : `Welcome to FitKart!\n\nYour 4-digit verification code is: ${otp}\n\nThis code will expire in 5 minutes.`;
-    const htmlBody = `
-      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; background: #ffffff;">
-        <h2 style="margin: 0 0 12px; color: #111827; font-size: 20px;">FitKart Verification Code</h2>
-        <p style="margin: 0 0 16px; color: #4b5563; font-size: 14px; line-height: 1.5;">
-          ${isReset ? 'Use the verification code below to reset your FitKart password:' : 'Welcome to FitKart! Use the verification code below to verify your email:'}
-        </p>
-        <div style="background: #f3f4f6; border-radius: 10px; padding: 16px; text-align: center; margin-bottom: 16px;">
-          <span style="font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #059669;">${otp}</span>
-        </div>
-        <p style="margin: 0; color: #6b7280; font-size: 12px;">This code expires in 5 minutes. Do not share it with anyone.</p>
-      </div>
-    `;
-
-    const mailOptions = {
-      from: process.env.EMAIL_USER ? `"FitKart" <${process.env.EMAIL_USER}>` : 'FitKart <no-reply@fitkart.app>',
-      to: otpEmail,
-      subject,
-      text: textBody,
-      html: htmlBody
-    };
+    const recipientName = existingUser?.name || '';
+    const { subject, text, html } = buildOtpEmail({ otp, isReset, recipientName });
 
     try {
-      let emailSent = false;
-      let deliveryChannel = '';
+      const { delivered, channel } = await sendTransactionalEmail({
+        to: otpEmail,
+        subject,
+        text,
+        html
+      });
 
-      // Primary: Use Nodemailer (Gmail SMTP) if configured
-      if (process.env.EMAIL_USER && process.env.EMAIL_PASS && !process.env.EMAIL_PASS.includes('put_your')) {
-        try {
-          await transporter.sendMail(mailOptions);
-          console.log(`[OTP] Email sent via Nodemailer to ${otpEmail}`);
-          emailSent = true;
-          deliveryChannel = 'smtp';
-        } catch (smtpErr) {
-          console.error('[Nodemailer Error]:', smtpErr.message);
-        }
-      }
-
-      // Fallback: Use Google Apps Script webhook (bypasses Render free-tier SMTP port block)
-      if (!emailSent) {
-        try {
-          const gasUrl = process.env.GAS_EMAIL_URL || "https://script.google.com/macros/s/AKfycbwyiO5Fb0yE3sNHZOoLxJ5HhIhcuzKU68QeFII9KXAOt1rmG8-bxa2pjI8utPzqQ5DL/exec";
-          const gasRes = await fetch(gasUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              to: otpEmail,
-              subject: mailOptions.subject,
-              text: mailOptions.text,
-              html: mailOptions.html
-            }),
-            signal: AbortSignal.timeout(10000)
-          });
-          const gasText = await gasRes.text();
-          let gasData = {};
-          try { gasData = JSON.parse(gasText); } catch {}
-          if (gasRes.ok && gasData.success) {
-            console.log(`[OTP] Email sent via GAS webhook to ${otpEmail}`);
-            emailSent = true;
-            deliveryChannel = 'gas';
-          } else {
-            console.error('[GAS Fallback Failed]:', gasRes.status, gasText.slice(0, 200));
-          }
-        } catch (gasErr) {
-          console.error('[GAS Fallback Error]:', gasErr.message);
-        }
-      }
-
-      if (!emailSent) {
+      if (!delivered) {
         await Otp.deleteOne({ email: otpEmail });
         console.error(`[OTP] WARNING: Could not send OTP email to ${otpEmail} via any method`);
         return res.status(502).json({
@@ -151,7 +89,7 @@ export const sendOtp = async (req, res) => {
         success: true,
         message: 'OTP sent successfully to your email.',
         email: otpEmail,
-        channel: deliveryChannel
+        channel
       });
     } catch (err) {
       await Otp.deleteOne({ email: otpEmail }).catch(() => {});
