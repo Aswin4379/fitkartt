@@ -417,6 +417,13 @@ export default function Workouts() {
   // Navigation tabs: 'hub' (Today + Curated + AI), 'library' (124 Exercises), 'history' (Analytics)
   const [activeSubTab, setActiveSubTab] = useState('hub')
 
+  const handleSelectSubTab = (tab) => {
+    setActiveSubTab(tab)
+    if (window.scrollY > 180) {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
+
   // Selected muscle group for library filtering
   const [selectedMuscle, setSelectedMuscle] = useState('All')
 
@@ -1535,7 +1542,7 @@ CRITICAL:
       {/* Main Tab Controller Bar */}
       <div className="flex border-b border-fit-border bg-fit-surface/50 sticky top-0 z-20 backdrop-blur-md">
         <button
-          onClick={() => setActiveSubTab('hub')}
+          onClick={() => handleSelectSubTab('hub')}
           className={`flex-1 py-3 text-xs font-semibold text-center border-b-2 transition-colors ${
             activeSubTab === 'hub' ? 'border-fit-primary text-fit-primary font-bold' : 'border-transparent text-fit-muted hover:text-fit-text'
           }`}
@@ -1545,7 +1552,7 @@ CRITICAL:
           </div>
         </button>
         <button
-          onClick={() => setActiveSubTab('library')}
+          onClick={() => handleSelectSubTab('library')}
           className={`flex-1 py-3 text-xs font-semibold text-center border-b-2 transition-colors ${
             activeSubTab === 'library' ? 'border-fit-primary text-fit-primary font-bold' : 'border-transparent text-fit-muted hover:text-fit-text'
           }`}
@@ -1555,7 +1562,7 @@ CRITICAL:
           </div>
         </button>
         <button
-          onClick={() => setActiveSubTab('history')}
+          onClick={() => handleSelectSubTab('history')}
           className={`flex-1 py-3 text-xs font-semibold text-center border-b-2 transition-colors ${
             activeSubTab === 'history' ? 'border-fit-primary text-fit-primary font-bold' : 'border-transparent text-fit-muted hover:text-fit-text'
           }`}
@@ -1582,7 +1589,7 @@ CRITICAL:
                   </h3>
                 </div>
                 <button
-                  onClick={() => setActiveSubTab('history')}
+                  onClick={() => handleSelectSubTab('history')}
                   className="text-[10px] font-bold text-fit-primary hover:underline flex items-center gap-1"
                 >
                   View Full Logs & Analytics <ChevronRight size={11} />

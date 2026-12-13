@@ -358,6 +358,19 @@ export default function FitnessOnboarding() {
   const { theme, toggleTheme } = useTheme();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
+
+  // Always start each onboarding step at the top of the screen (desktop & mobile)
+  useEffect(() => {
+    const htmlEl = document.documentElement;
+    const prevBehavior = htmlEl.style.scrollBehavior;
+    htmlEl.style.scrollBehavior = 'auto';
+    window.scrollTo(0, 0);
+    htmlEl.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+    requestAnimationFrame(() => {
+      htmlEl.style.scrollBehavior = prevBehavior;
+    });
+  }, [step]);
   
   const [formData, setFormData] = useState({
     goal: '',

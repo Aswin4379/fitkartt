@@ -30,11 +30,11 @@
   html {
     scroll-behavior: smooth;
     transition: background-color 0.3s ease;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   body {
     @apply bg-fit-bg text-fit-text font-body antialiased selection:bg-fit-primary selection:text-white;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   h1, h2, h3, h4, h5, h6 {
     @apply font-display tracking-tight;

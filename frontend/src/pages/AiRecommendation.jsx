@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles, Flame, Dumbbell, Salad, Wheat, Droplet, Check, ArrowRight, ShieldCheck, Loader2 } from 'lucide-react'
 import AppLayout from '../components/AppLayout.jsx'
@@ -37,6 +37,7 @@ export default function AiRecommendation() {
   const [loadingStep, setLoadingStep] = useState(0)
   const [isEvaluating, setIsEvaluating] = useState(false)
   const [quickEvalResult, setQuickEvalResult] = useState(null)
+  const resultsRef = useRef(null)
 
   // Cycle loading status text smoothly while computing clinical plan
   useEffect(() => {
@@ -148,6 +149,9 @@ export default function AiRecommendation() {
       }).catch(() => {})
     }
     setLoading(false)
+    setTimeout(() => {
+      resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 100)
   }
 
   const goalCategory = goals.find((g) => g.id === result?.goal)?.category
@@ -311,6 +315,7 @@ export default function AiRecommendation() {
         </form>
 
         {/* Results Presentation */}
+        <div ref={resultsRef} className="scroll-mt-20">
         <AnimatePresence>
           {result && (
             <motion.div
@@ -424,6 +429,7 @@ export default function AiRecommendation() {
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
       </main>
     </AppLayout>
   )

@@ -1,4 +1,5 @@
 import { Routes, Route } from 'react-router-dom'
+import ScrollToTop from './components/ScrollToTop.jsx'
 import Splash from './pages/Splash.jsx'
 import Login from './pages/Login.jsx'
 import Signup from './pages/Signup.jsx'
@@ -36,7 +37,9 @@ import FitnessOnboarding from './pages/FitnessOnboarding/FitnessOnboarding.jsx'
 
 export default function App() {
   return (
-    <Routes>
+    <>
+      <ScrollToTop />
+      <Routes>
       <Route path="/" element={<Splash />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
@@ -80,5 +83,6 @@ export default function App() {
 
       <Route path="*" element={<Splash />} />
     </Routes>
+    </>
   )
 }
