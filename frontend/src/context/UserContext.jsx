@@ -196,6 +196,20 @@ export function UserProvider({ children }) {
   }
 
   const updateUser = async (patch) => {
+    // Optimistic local update — apply immediately so UI reflects change even if backend is slow
+    let optimisticUser = null
+    setUser(prev => {
+      if (!prev) return prev
+      const merged = { ...prev, ...patch }
+      // Deep merge fitnessStats
+      if (patch.fitnessStats) {
+        merged.fitnessStats = { ...(prev.fitnessStats || {}), ...patch.fitnessStats }
+      }
+      optimisticUser = merged
+      safeSetItem(STORAGE_KEY, merged)
+      return merged
+    })
+
     try {
       const res = await authApi.updateProfile(patch)
       if (res?.user) {
@@ -205,7 +219,9 @@ export function UserProvider({ children }) {
       }
     } catch (err) {
       console.warn('[Update User Error]:', err.message)
-      throw err // Do not fallback to localStorage, fail loudly so the UI knows
+      // If backend fails, keep optimistic update in localStorage (syncs on next refresh)
+      // But re-throw so the UI can show an error message
+      throw err
     }
   }
 

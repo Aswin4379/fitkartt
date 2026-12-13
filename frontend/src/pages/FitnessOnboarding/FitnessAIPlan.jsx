@@ -183,6 +183,16 @@ export default function FitnessAIPlan({ fitnessPlan }) {
         </div>
       </div>
 
+      {/* Priority Muscle Specialization Banner */}
+      {Array.isArray(fitnessPlan.targetAreas) && fitnessPlan.targetAreas.filter(t => t && t !== 'fullbody').length > 0 && (
+        <div className="flex items-center gap-2.5 p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          <Sparkles size={16} className="text-emerald-500 shrink-0" />
+          <span>
+            Target Muscle Specialization: Dedicated sets & exercises for <strong>{fitnessPlan.targetAreas.filter(t => t && t !== 'fullbody').map(t => t.charAt(0).toUpperCase() + t.slice(1)).join(', ')}</strong> are actively prioritized across your schedule.
+          </span>
+        </div>
+      )}
+
       {/* Horizontal Scroll Calendar */}
       <div className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
         {fitnessPlan.schedule?.map((day) => {
@@ -259,6 +269,11 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                 <h4 className="text-lg font-extrabold text-fit-text leading-tight">
                   {day.focus}
                 </h4>
+                {day.exercises?.some(e => e.isPriority) && (
+                  <div className="mt-1.5 flex items-center gap-1 text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md w-fit border border-emerald-500/20">
+                    <Sparkles size={10} /> Priority Target Active
+                  </div>
+                )}
               </div>
 
               <div className="mt-auto">

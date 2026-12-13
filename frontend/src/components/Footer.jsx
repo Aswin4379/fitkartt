@@ -105,7 +105,12 @@ export default function Footer() {
           <ul className="space-y-2.5 text-xs text-fit-muted">
             <li className="flex items-center gap-2">
               <Mail size={14} className="text-fit-primary shrink-0" />
-              <span>support@fitkart.app</span>
+              <a
+                href="mailto:aswinsp.2006@gmail.com"
+                className="hover:text-fit-primary transition-colors"
+              >
+                aswinsp.2006@gmail.com
+              </a>
             </li>
             {import.meta.env.VITE_SUPPORT_PHONE && (
               <li className="flex items-center gap-2">
@@ -115,7 +120,7 @@ export default function Footer() {
             )}
             <li className="flex items-start gap-2">
               <MapPin size={14} className="text-fit-primary shrink-0 mt-0.5" />
-              <span>FitKart Tech Park, Bengaluru &amp; Chennai Hubs</span>
+              <span>Madurai, Tamil Nadu</span>
             </li>
           </ul>
         </div>

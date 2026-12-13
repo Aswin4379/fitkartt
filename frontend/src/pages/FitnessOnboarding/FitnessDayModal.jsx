@@ -148,9 +148,18 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
                 <div className="space-y-3">
                   {exercises.map((ex, i) => (
                     <div key={i} className="bg-fit-surface2/60 border border-fit-border rounded-2xl p-4 transition-colors hover:border-fit-primary/40 shadow-sm">
-                      <div className="flex justify-between items-start mb-2">
-                        <h4 className="font-extrabold text-fit-text text-base sm:text-lg">{ex.name}</h4>
-                        <div className="text-xs font-bold px-2 py-1 bg-fit-surface rounded-md text-fit-muted border border-fit-border">
+                      <div className="flex justify-between items-start mb-2 gap-2">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-extrabold text-fit-text text-base sm:text-lg">{ex.name}</h4>
+                            {ex.isPriority && (
+                              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center gap-1 shadow-sm">
+                                <Sparkles size={10} /> Priority Target: {ex.priorityMuscle || ex.targetMuscles?.[0]}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-xs font-bold px-2 py-1 bg-fit-surface rounded-md text-fit-muted border border-fit-border shrink-0">
                           {ex.sets} × {ex.reps}
                         </div>
                       </div>

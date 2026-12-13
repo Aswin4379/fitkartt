@@ -50,28 +50,48 @@ export const sendOtp = async (req, res) => {
 
     try {
       console.log(`\n========================================`);
-      console.log(`🔑 DEV/RENDER OTP: The OTP for ${email} is: ${otp} 🔑`);
+      console.log(`🔑 OTP: The OTP for ${email} is: ${otp} 🔑`);
       console.log(`========================================\n`);
 
-      // Use Google Apps Script API to send real emails (bypasses Render SMTP block)
-      const gasUrl = "https://script.google.com/macros/s/AKfycbwyiO5Fb0yE3sNHZOoLxJ5HhIhcuzKU68QeFII9KXAOt1rmG8-bxa2pjI8utPzqQ5DL/exec";
-      
-      fetch(gasUrl, {
-        method: 'POST',
-        body: JSON.stringify({
-          to: email,
-          subject: mailOptions.subject,
-          text: mailOptions.text
-        })
-      })
-      .then(res => res.json())
-      .then(data => {
-        if(data.success) console.log(`[OTP] Real email sent successfully to ${email}`);
-        else console.error(`[OTP] Failed to send real email:`, data.error);
-      })
-      .catch(err => console.error('[GAS Email Error]:', err));
-      
-      // Respond immediately without waiting for the email to finish sending
+      let emailSent = false;
+
+      // Primary: Use Nodemailer (Gmail SMTP) to send email
+      try {
+        await transporter.sendMail(mailOptions);
+        console.log(`[OTP] Email sent successfully via Nodemailer to ${email}`);
+        emailSent = true;
+      } catch (smtpErr) {
+        console.error('[Nodemailer Error]:', smtpErr.message);
+      }
+
+      // Fallback: Use Google Apps Script if Nodemailer fails
+      if (!emailSent) {
+        try {
+          const gasUrl = "https://script.google.com/macros/s/AKfycbwyiO5Fb0yE3sNHZOoLxJ5HhIhcuzKU68QeFII9KXAOt1rmG8-bxa2pjI8utPzqQ5DL/exec";
+          const gasRes = await fetch(gasUrl, {
+            method: 'POST',
+            body: JSON.stringify({
+              to: email,
+              subject: mailOptions.subject,
+              text: mailOptions.text
+            })
+          });
+          const gasData = await gasRes.json();
+          if (gasData.success) {
+            console.log(`[OTP] Email sent successfully via GAS fallback to ${email}`);
+            emailSent = true;
+          } else {
+            console.error(`[OTP] GAS fallback also failed:`, gasData.error);
+          }
+        } catch (gasErr) {
+          console.error('[GAS Fallback Error]:', gasErr.message);
+        }
+      }
+
+      if (!emailSent) {
+        console.error(`[OTP] WARNING: Could not send OTP email to ${email} via any method`);
+      }
+
       res.json({ success: true, message: 'OTP sent successfully to your email.' });
     } catch (err) {
       console.error('[Send OTP Logic Error]:', err);

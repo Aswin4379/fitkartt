@@ -148,6 +148,7 @@ export const exerciseApi = {
 export const aiApi = {
   generatePlan: (data) => customFetch('/ai/diet-plan', { method: 'POST', body: JSON.stringify(data) }),
   quickEval: (data) => customFetch('/ai/quick-eval', { method: 'POST', body: JSON.stringify(data) }),
+  chat: (data) => customFetch('/ai/chat', { method: 'POST', body: JSON.stringify(data) }),
 };
 
 // BodyCare AI API

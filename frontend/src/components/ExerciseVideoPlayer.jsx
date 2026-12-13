@@ -1,60 +1,79 @@
 import { useState, useEffect } from 'react'
-import { Play, ExternalLink, Dumbbell, Film, Image as ImageIcon, RefreshCw, Zap, Sparkles } from 'lucide-react'
+import {
+  Play,
+  Pause,
+  ExternalLink,
+  Dumbbell,
+  Film,
+  Image as ImageIcon,
+  RefreshCw,
+  Sparkles,
+  Volume2,
+  CheckCircle2,
+  RotateCcw,
+  Info
+} from 'lucide-react'
 
 /**
- * ExerciseVideoPlayer — Multi-visual player supporting:
- * 1. Inline HD Video Demo with overlay play button & fallback links
- * 2. Dynamic 2-Phase Motion Guide (Auto-switching Start ⇄ Peak Contraction)
- * 3. Side-by-side Start & Finish Step Photos
+ * ExerciseVideoPlayer — High-performance Exercise Motion & Form Player:
+ * 1. 🎬 Real Action Video (Autoplay & Continuous Rep Loop) — Live video showing real exercise execution
+ * 2. 📐 Form Breakdown (Start ⇄ Peak Pose) — Anatomical posture check with slow cycling & cues
+ * 3. 📸 Side-by-Side Stance — Simultaneous Start vs Peak contraction comparison
  */
 export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gifUrl, name, target }) {
-  const [activeTab, setActiveTab] = useState('video') // 'video' | 'gif' | 'photos'
-  const [videoLoaded, setVideoLoaded] = useState(false)
+  const [activeTab, setActiveTab] = useState('video') // 'video' | 'breakdown' | 'photos'
+  const [iframeKey, setIframeKey] = useState(0) // Used to restart / replay action video
   const [motionFrame, setMotionFrame] = useState(0) // 0 = start, 1 = peak
   const [isMotionPlaying, setIsMotionPlaying] = useState(true)
+  const [motionSpeed, setMotionSpeed] = useState('slow') // 'slow' (2800ms) | 'normal' (1800ms)
   const [imgError, setImgError] = useState(false)
-  const [img2Error, setImg2Error] = useState(false)
+  const [videoError, setVideoError] = useState(false)
 
-  // Auto-cycle between Start and Peak pose for the motion guide
-  useEffect(() => {
-    if (activeTab !== 'gif' || !isMotionPlaying) return
+  const speedDurations = {
+    slow: 2800,
+    normal: 1800
+  }
 
-    const interval = setInterval(() => {
-      setMotionFrame((prev) => (prev === 0 ? 1 : 0))
-    }, 1200)
-
-    return () => clearInterval(interval)
-  }, [activeTab, isMotionPlaying])
-
-  const getEmbedUrl = (url) => {
+  // Extract YouTube ID reliably from embed, watch, or youtu.be URLs
+  const getVideoId = (url) => {
     if (!url) return null
     const embedMatch = url.match(/youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]+)/)
-    if (embedMatch) return `https://www.youtube-nocookie.com/embed/${embedMatch[1]}?autoplay=1&rel=0`
+    if (embedMatch) return embedMatch[1]
     const watchMatch = url.match(/[?&]v=([a-zA-Z0-9_-]+)/)
-    if (watchMatch) return `https://www.youtube-nocookie.com/embed/${watchMatch[1]}?autoplay=1&rel=0`
-    return url
-  }
-
-  const getWatchUrl = (url) => {
-    if (!url) return '#'
-    const embedMatch = url.match(/(?:embed\/)([a-zA-Z0-9_-]+)/)
-    if (embedMatch) return `https://www.youtube.com/watch?v=${embedMatch[1]}`
-    return url
-  }
-
-  const getThumbnailUrl = (url) => {
-    if (!url) return null
-    const embedMatch = url.match(/(?:embed\/)([a-zA-Z0-9_-]+)/)
-    if (embedMatch) return `https://img.youtube.com/vi/${embedMatch[1]}/hqdefault.jpg`
+    if (watchMatch) return watchMatch[1]
+    const shortMatch = url.match(/youtu\.be\/([a-zA-Z0-9_-]+)/)
+    if (shortMatch) return shortMatch[1]
     return null
   }
 
-  const embedUrl = getEmbedUrl(videoUrl)
-  const watchUrl = getWatchUrl(videoUrl)
-  const hasVideo = !!embedUrl
-  const ytThumbnail = getThumbnailUrl(videoUrl)
-  const primaryImg = imageUrl || gifUrl || ytThumbnail;
-  const peakImg = image2Url || imageUrl || gifUrl || ytThumbnail;
+  const videoId = getVideoId(videoUrl)
+  
+  // Construct embed URL with autoplay, muted (required by browser autoplay policy),
+  // loop (via playlist=videoId), and native controls for volume, speed & scrub.
+  const embedUrl = videoId
+    ? `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&loop=1&playlist=${videoId}&controls=1&playsinline=1&rel=0&modestbranding=1`
+    : null
+
+  const watchUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : (videoUrl || '#')
+  const ytThumbnail = videoId ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` : null
+  const primaryImg = imageUrl || gifUrl || ytThumbnail
+  const peakImg = image2Url || imageUrl || gifUrl || ytThumbnail
+
+  // Auto-cycle between Start and Peak pose for the Form Breakdown tab
+  useEffect(() => {
+    if (activeTab !== 'breakdown' || !isMotionPlaying) return
+
+    const duration = speedDurations[motionSpeed] || 2800
+    const interval = setInterval(() => {
+      setMotionFrame((prev) => (prev === 0 ? 1 : 0))
+    }, duration)
+
+    return () => clearInterval(interval)
+  }, [activeTab, isMotionPlaying, motionSpeed])
+
+  const restartVideo = () => {
+    setIframeKey((prev) => prev + 1)
+  }
 
   return (
     <div className="space-y-3">
@@ -63,55 +82,84 @@ export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gif
         <button
           onClick={() => setActiveTab('video')}
           className={`flex-1 py-1.5 px-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all ${
-            activeTab === 'video' ? 'bg-fit-primary text-fit-bg shadow-sm font-extrabold' : 'text-fit-muted hover:text-fit-text'
+            activeTab === 'video'
+              ? 'bg-fit-primary text-fit-bg shadow-sm font-extrabold'
+              : 'text-fit-muted hover:text-fit-text'
           }`}
         >
-          <Film size={13} /> Video Demo
+          <Film size={13} /> Real Action Video
         </button>
         <button
-          onClick={() => setActiveTab('gif')}
+          onClick={() => setActiveTab('breakdown')}
           className={`flex-1 py-1.5 px-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all ${
-            activeTab === 'gif' ? 'bg-fit-primary text-fit-bg shadow-sm font-extrabold' : 'text-fit-muted hover:text-fit-text'
+            activeTab === 'breakdown'
+              ? 'bg-fit-primary text-fit-bg shadow-sm font-extrabold'
+              : 'text-fit-muted hover:text-fit-text'
           }`}
         >
-          <RefreshCw size={13} className={activeTab === 'gif' && isMotionPlaying ? 'animate-spin' : ''} /> Motion Guide
+          <RefreshCw size={13} className={activeTab === 'breakdown' && isMotionPlaying ? 'animate-spin' : ''} /> Form Breakdown
         </button>
         <button
           onClick={() => setActiveTab('photos')}
           className={`flex-1 py-1.5 px-2 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-all ${
-            activeTab === 'photos' ? 'bg-fit-primary text-fit-bg shadow-sm font-extrabold' : 'text-fit-muted hover:text-fit-text'
+            activeTab === 'photos'
+              ? 'bg-fit-primary text-fit-bg shadow-sm font-extrabold'
+              : 'text-fit-muted hover:text-fit-text'
           }`}
         >
-          <ImageIcon size={13} /> Step Photos
+          <ImageIcon size={13} /> Side-by-Side
         </button>
       </div>
 
       {/* Main Display Container */}
       <div className="relative aspect-video rounded-2xl overflow-hidden bg-fit-surface border border-fit-border/80 shadow-inner">
-        {/* TAB 1: VIDEO DISPLAY */}
+        {/* TAB 1: REAL ACTION VIDEO (AUTOPLAY CONTINUOUS REP LOOP) */}
         {activeTab === 'video' && (
-          videoLoaded && embedUrl ? (
-            <iframe
-              src={embedUrl}
-              title={name}
-              className="absolute inset-0 w-full h-full border-0"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            />
+          embedUrl && !videoError ? (
+            <div className="relative w-full h-full bg-black group">
+              <iframe
+                key={iframeKey}
+                src={embedUrl}
+                title={`${name} exercise action demonstration`}
+                className="w-full h-full border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                loading="eager"
+                onError={() => setVideoError(true)}
+              />
+
+              {/* Floating Top Header Badges */}
+              <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 pointer-events-none">
+                <span className="inline-flex items-center gap-1.5 bg-black/80 backdrop-blur-md text-emerald-400 border border-emerald-500/40 text-[9px] font-black px-2.5 py-1 rounded-full shadow-lg">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  REAL MOVEMENT ACTION
+                </span>
+                <span className="hidden sm:inline-flex items-center text-[9px] font-bold text-white/90 bg-black/70 backdrop-blur-md px-2 py-1 rounded-full border border-white/10">
+                  Continuous Rep Loop
+                </span>
+              </div>
+
+              {/* Quick Actions (Restart Action Video) */}
+              <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+                <button
+                  onClick={restartVideo}
+                  title="Replay action video from start"
+                  className="p-1.5 rounded-lg bg-black/75 hover:bg-black/95 text-white/90 hover:text-white border border-white/20 backdrop-blur-md transition-all shadow-md flex items-center gap-1 text-[10px] font-bold"
+                >
+                  <RotateCcw size={12} />
+                  <span className="hidden sm:inline">Replay</span>
+                </button>
+              </div>
+            </div>
           ) : (
+            /* Fallback if no video available or video failed */
             <div className="absolute inset-0 w-full h-full">
               {!imgError && primaryImg ? (
                 <img
                   src={primaryImg}
                   alt={name}
                   className="w-full h-full object-cover filter brightness-95"
-                  onError={() => {
-                    if (ytThumbnail && primaryImg !== ytThumbnail) {
-                      setImgError(false)
-                    } else {
-                      setImgError(true)
-                    }
-                  }}
+                  onError={() => setImgError(true)}
                 />
               ) : (
                 <div className="w-full h-full bg-gradient-to-br from-fit-surface2 via-fit-surface to-fit-bg flex flex-col items-center justify-center p-4 text-center">
@@ -122,33 +170,28 @@ export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gif
                   {target && <span className="text-[10px] text-fit-primary mt-1 font-semibold">{target}</span>}
                 </div>
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-fit-bg/80 via-fit-bg/30 to-transparent" />
-              {hasVideo && (
-                <button
-                  onClick={() => setVideoLoaded(true)}
-                  className="absolute inset-0 flex flex-col items-center justify-center group"
-                  aria-label={`Play ${name} demonstration`}
+              <div className="absolute inset-0 bg-gradient-to-t from-fit-bg/90 via-fit-bg/40 to-transparent flex flex-col items-center justify-end p-4 text-center">
+                <a
+                  href={watchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 bg-fit-primary hover:bg-fit-primary-hover text-fit-bg font-extrabold text-xs px-4 py-2 rounded-xl shadow-lg transition-all"
                 >
-                  <div className="w-16 h-16 rounded-full bg-fit-primary/95 flex items-center justify-center shadow-glow group-hover:scale-110 group-hover:bg-fit-primary transition-all duration-300">
-                    <Play size={24} fill="currentColor" className="text-fit-bg ml-1" />
-                  </div>
-                  <span className="mt-2.5 text-[11px] font-black text-white bg-fit-bg/90 px-3.5 py-1 rounded-full border border-white/20 shadow-lg backdrop-blur-sm">
-                    Tap to Play HD Demo Video
-                  </span>
-                </button>
-              )}
+                  <Play size={14} fill="currentColor" /> Watch Action on YouTube <ExternalLink size={12} />
+                </a>
+              </div>
             </div>
           )
         )}
 
-        {/* TAB 2: DYNAMIC 2-PHASE MOTION GUIDE */}
-        {activeTab === 'gif' && (
+        {/* TAB 2: FORM & POSTURE BREAKDOWN (START ⇄ PEAK CONTRACTION) */}
+        {activeTab === 'breakdown' && (
           <div className="absolute inset-0 w-full h-full bg-fit-surface2 flex items-center justify-center relative overflow-hidden">
             {/* Phase 1: Starting Pose */}
             <img
               src={primaryImg}
-              alt={`${name} Phase 1: Starting Pose`}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ease-in-out ${
+              alt={`${name} Phase 1: Starting Setup`}
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out ${
                 motionFrame === 0 ? 'opacity-100 z-10' : 'opacity-0 z-0'
               }`}
               onError={(e) => {
@@ -160,7 +203,7 @@ export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gif
             <img
               src={peakImg}
               alt={`${name} Phase 2: Peak Contraction`}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ease-in-out ${
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ease-in-out ${
                 motionFrame === 1 ? 'opacity-100 z-10' : 'opacity-0 z-0'
               }`}
               onError={(e) => {
@@ -169,34 +212,106 @@ export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gif
               }}
             />
             
-            {/* Overlay indicators */}
-            <div className="absolute top-2 left-2 z-20 flex items-center gap-1.5 bg-fit-bg/90 backdrop-blur-md border border-fit-primary/40 px-2.5 py-1 rounded-lg shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-fit-primary animate-ping" />
-              <span className="text-[10px] font-black text-fit-primary uppercase tracking-wider">
-                {motionFrame === 0 ? 'Phase 1: Starting Pose' : 'Phase 2: Peak Contraction'}
+            {/* Overlay indicators: Phase & Technique Guidance Cues */}
+            <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1.5">
+              <div className="flex items-center gap-1.5 bg-fit-bg/95 backdrop-blur-md border border-fit-primary/50 px-2.5 py-1.5 rounded-xl shadow-lg">
+                <span className="w-2.5 h-2.5 rounded-full bg-fit-primary animate-pulse" />
+                <span className="text-[10px] sm:text-[11px] font-black text-fit-primary uppercase tracking-wider">
+                  {motionFrame === 0 ? 'Phase 1: Starting Setup & Grip' : 'Phase 2: Peak Contraction & Squeeze'}
+                </span>
+              </div>
+              <span className="text-[9px] font-bold text-white bg-black/80 px-2 py-0.5 rounded-md backdrop-blur-sm w-fit border border-white/10 shadow-sm">
+                {motionFrame === 0 ? '🎯 Brace core, set joint angle, controlled descent' : '🔥 Full muscular contraction, hold 1 sec, exhale'}
               </span>
             </div>
 
-            <div className="absolute bottom-2 right-2 z-20 flex items-center gap-2">
+            {/* Top Right: Cycle Speed Selector */}
+            <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 bg-fit-bg/95 backdrop-blur-md border border-fit-border p-1 rounded-xl shadow-sm">
+              <span className="text-[9px] font-black uppercase text-fit-muted px-1">Hold:</span>
+              <button
+                onClick={() => setMotionSpeed('slow')}
+                className={`text-[9px] font-black px-2 py-0.5 rounded-lg transition-all ${
+                  motionSpeed === 'slow'
+                    ? 'bg-fit-primary text-fit-bg shadow-sm'
+                    : 'text-fit-muted hover:text-fit-text'
+                }`}
+                title="Slow Pace (2.8s) - Best to clearly study technique"
+              >
+                Slow (2.8s)
+              </button>
+              <button
+                onClick={() => setMotionSpeed('normal')}
+                className={`text-[9px] font-black px-2 py-0.5 rounded-lg transition-all ${
+                  motionSpeed === 'normal'
+                    ? 'bg-fit-primary text-fit-bg shadow-sm'
+                    : 'text-fit-muted hover:text-fit-text'
+                }`}
+                title="Normal Speed (1.8s)"
+              >
+                1.8s
+              </button>
+            </div>
+
+            {/* Bottom Controls: Manual Phase Stepper & Play/Pause */}
+            <div className="absolute bottom-2.5 inset-x-2.5 z-20 flex items-center justify-between gap-2 flex-wrap">
+              {/* Manual Phase Switcher Buttons */}
+              <div className="flex items-center gap-1 bg-fit-bg/95 backdrop-blur-md border border-fit-border p-1 rounded-xl shadow-sm">
+                <button
+                  onClick={() => {
+                    setMotionFrame(0)
+                    setIsMotionPlaying(false)
+                  }}
+                  className={`text-[10px] font-extrabold px-2.5 py-1 rounded-lg transition-all ${
+                    motionFrame === 0
+                      ? 'bg-fit-primary text-fit-bg font-black shadow-sm'
+                      : 'text-fit-muted hover:text-fit-text'
+                  }`}
+                >
+                  Phase 1: Setup
+                </button>
+                <button
+                  onClick={() => {
+                    setMotionFrame(1)
+                    setIsMotionPlaying(false)
+                  }}
+                  className={`text-[10px] font-extrabold px-2.5 py-1 rounded-lg transition-all ${
+                    motionFrame === 1
+                      ? 'bg-fit-primary text-fit-bg font-black shadow-sm'
+                      : 'text-fit-muted hover:text-fit-text'
+                  }`}
+                >
+                  Phase 2: Peak
+                </button>
+              </div>
+
+              {/* Play / Pause Toggle */}
               <button
                 onClick={() => setIsMotionPlaying(!isMotionPlaying)}
-                className="bg-fit-bg/90 hover:bg-fit-bg text-fit-text text-[10px] font-bold px-2.5 py-1 rounded-lg border border-fit-border shadow-sm flex items-center gap-1 backdrop-blur-md transition-colors"
+                className="bg-fit-bg/95 hover:bg-fit-bg text-fit-text text-[10px] font-bold px-3 py-1.5 rounded-xl border border-fit-border shadow-sm flex items-center gap-1.5 backdrop-blur-md transition-colors"
               >
-                {isMotionPlaying ? 'Pause Loop' : 'Play Loop'}
+                {isMotionPlaying ? (
+                  <>
+                    <Pause size={12} className="text-fit-primary" /> Pause Motion
+                  </>
+                ) : (
+                  <>
+                    <Play size={12} fill="currentColor" className="text-fit-primary" /> Auto Play Loop
+                  </>
+                )}
               </button>
             </div>
 
             {/* Bottom Progress Bar */}
-            <div className="absolute bottom-0 inset-x-0 h-1 bg-fit-border z-20">
+            <div className="absolute bottom-0 inset-x-0 h-1 bg-fit-border/80 z-30">
               <div
-                className="h-full bg-fit-primary transition-all duration-300"
+                className="h-full bg-gradient-to-r from-fit-primary to-emerald-400 transition-all duration-700 ease-out"
                 style={{ width: motionFrame === 0 ? '50%' : '100%' }}
               />
             </div>
           </div>
         )}
 
-        {/* TAB 3: STEP-BY-STEP START & FINISH PHOTOS */}
+        {/* TAB 3: STEP-BY-STEP SIDE-BY-SIDE PHOTOS */}
         {activeTab === 'photos' && (
           <div className="absolute inset-0 w-full h-full flex bg-fit-surface2 divide-x divide-fit-border">
             <div className="flex-1 h-full relative overflow-hidden group">
@@ -209,9 +324,14 @@ export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gif
                   else if (ytThumbnail) e.target.src = ytThumbnail
                 }}
               />
-              <span className="absolute bottom-2 left-2 text-[9px] font-black uppercase bg-fit-bg/90 backdrop-blur-sm text-fit-primary px-2 py-0.5 rounded border border-fit-primary/40 shadow-sm">
-                1. Start Pose
-              </span>
+              <div className="absolute bottom-2 left-2 flex flex-col gap-0.5">
+                <span className="text-[9px] font-black uppercase bg-fit-bg/95 backdrop-blur-sm text-fit-primary px-2 py-0.5 rounded border border-fit-primary/40 shadow-sm w-fit">
+                  1. Setup & Starting Stance
+                </span>
+                <span className="text-[8px] font-semibold text-white/90 bg-black/75 px-1.5 py-0.5 rounded w-fit">
+                  Full extension & joint alignment
+                </span>
+              </div>
             </div>
             <div className="flex-1 h-full relative overflow-hidden group">
               <img
@@ -223,28 +343,54 @@ export default function ExerciseVideoPlayer({ videoUrl, imageUrl, image2Url, gif
                   else if (ytThumbnail) e.target.src = ytThumbnail
                 }}
               />
-              <span className="absolute bottom-2 left-2 text-[9px] font-black uppercase bg-fit-bg/90 backdrop-blur-sm text-fit-accent px-2 py-0.5 rounded border border-fit-accent/40 shadow-sm">
-                2. Peak Form
-              </span>
+              <div className="absolute bottom-2 left-2 flex flex-col gap-0.5">
+                <span className="text-[9px] font-black uppercase bg-fit-bg/95 backdrop-blur-sm text-fit-accent px-2 py-0.5 rounded border border-fit-accent/40 shadow-sm w-fit">
+                  2. Peak Contraction & Squeeze
+                </span>
+                <span className="text-[8px] font-semibold text-white/90 bg-black/75 px-1.5 py-0.5 rounded w-fit">
+                  Target muscle under maximum tension
+                </span>
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Footer Info & YouTube Watch Link */}
-      <div className="flex items-center justify-between text-[10px] text-fit-muted px-1">
-        <span className="font-semibold flex items-center gap-1 text-fit-text/80">
-          <Sparkles size={11} className="text-fit-primary" />
-          {activeTab === 'video' && (hasVideo ? (videoLoaded ? 'Playing inline HD demo video' : 'Tap play above to view movement demo') : 'Standard motion demo')}
-          {activeTab === 'gif' && 'Dynamic start-to-peak movement animation'}
-          {activeTab === 'photos' && 'Side-by-side Start and Peak contraction form'}
-        </span>
-        {hasVideo && (
+      {/* Helpful Guidance Footer */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between text-[10px] text-fit-muted px-1 gap-2 bg-fit-surface2/40 p-2 rounded-xl border border-fit-border/40">
+        <div className="flex items-center gap-1.5 text-fit-text/90 font-medium">
+          {activeTab === 'video' && (
+            <>
+              <Volume2 size={13} className="text-fit-primary shrink-0" />
+              <span>
+                Playing real exercise movement loop. Unmute speaker in player for trainer guidance.
+              </span>
+            </>
+          )}
+          {activeTab === 'breakdown' && (
+            <>
+              <CheckCircle2 size={13} className="text-fit-primary shrink-0" />
+              <span>
+                Anatomical form comparison between Setup stance and Peak muscle contraction.
+              </span>
+            </>
+          )}
+          {activeTab === 'photos' && (
+            <>
+              <Info size={13} className="text-fit-primary shrink-0" />
+              <span>
+                Side-by-side posture verification to ensure accurate grip, stance, and elbows.
+              </span>
+            </>
+          )}
+        </div>
+
+        {watchUrl && (
           <a
             href={watchUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 text-fit-primary hover:underline font-bold bg-fit-primary/10 px-2 py-0.5 rounded border border-fit-primary/20"
+            className="flex items-center gap-1 text-fit-primary hover:underline font-bold bg-fit-primary/10 hover:bg-fit-primary/20 px-2 py-1 rounded-lg border border-fit-primary/20 shrink-0 transition-colors"
           >
             Open in YouTube <ExternalLink size={10} />
           </a>

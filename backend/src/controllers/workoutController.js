@@ -292,6 +292,22 @@ export const deleteCustomRoutine = async (req, res) => {
 // @desc Generate AI Workout Plan
 // @route POST /api/workouts/generate-plan
 // Helper to build a science-based 7-day weekly schedule template adhering strictly to user inputs
+const TARGET_MUSCLE_MAP = {
+  'chest': ['Chest'],
+  'shoulders': ['Shoulders'],
+  'biceps': ['Biceps'],
+  'triceps': ['Triceps'],
+  'forearms': ['Forearms'],
+  'upper-back': ['Back', 'Shoulders'],
+  'back': ['Back'],
+  'lower-back': ['Back', 'Abs & Core'],
+  'abs': ['Abs & Core'],
+  'glutes': ['Legs'],
+  'quads': ['Legs'],
+  'hamstrings': ['Legs'],
+  'calves': ['Legs']
+};
+
 function buildStructuredWeeklySchedule({
   daysPerWeek = 4,
   split = 'Full Body',
@@ -305,6 +321,9 @@ function buildStructuredWeeklySchedule({
   allDbExercises = []
 }) {
   const numDays = Math.min(6, Math.max(2, Number(daysPerWeek) || 4));
+
+  const cleanTargetAreas = (Array.isArray(targetAreas) ? targetAreas : []).filter(t => t && t !== 'fullbody');
+  const userPriorityMuscles = Array.from(new Set(cleanTargetAreas.flatMap(id => TARGET_MUSCLE_MAP[id] || [])));
 
   // Determine active workout vs rest days in a 7-day week
   const getActiveDaysMap = () => {
@@ -322,7 +341,6 @@ function buildStructuredWeeklySchedule({
       }
     }
     // Default: Consecutive training days (Days 1 to N Workout, remaining Rest days grouped together at the end)
-    // E.g. 4 days -> Days 1, 2, 3, 4 Gym, Days 5, 6, 7 Rest (no vittu vittu rest)
     return [1, 2, 3, 4, 5, 6, 7].map(d => d <= numDays);
   };
 
@@ -392,49 +410,169 @@ function buildStructuredWeeklySchedule({
       const dayConfig = splitFoci[activeIdx % splitFoci.length];
       activeIdx++;
 
-      const matchingPool = allDbExercises.filter(ex => {
-        return dayConfig.target.some(t => 
-          (ex.target && ex.target.toLowerCase().includes(t.toLowerCase())) ||
-          (ex.categories && ex.categories.some(c => c.toLowerCase().includes(t.toLowerCase())))
-        );
-      });
+      // Match priority muscles to today's split or inject as accessory
+      const matchingPriority = userPriorityMuscles.filter(m => 
+        dayConfig.target.some(t => 
+          t.toLowerCase().includes(m.toLowerCase()) || 
+          m.toLowerCase().includes(t.toLowerCase()) ||
+          (t === 'Arms' && (m === 'Biceps' || m === 'Triceps' || m === 'Forearms')) ||
+          (t === 'Core' && m === 'Abs & Core')
+        )
+      );
 
-      const poolToUse = matchingPool.length >= 4 ? matchingPool : allDbExercises;
+      const priorityToInject = matchingPriority.length > 0 
+        ? matchingPriority 
+        : (userPriorityMuscles.length > 0 ? [userPriorityMuscles[(day - 1) % userPriorityMuscles.length]] : []);
+
+      let dayFocusTitle = dayConfig.focus;
+      if (priorityToInject.length > 0) {
+        const priorityLabels = priorityToInject.join(' & ');
+        if (!dayFocusTitle.toLowerCase().includes(priorityToInject[0].toLowerCase())) {
+          dayFocusTitle = `${dayFocusTitle} & ${priorityLabels} Focus 🎯`;
+        } else {
+          dayFocusTitle = `${dayFocusTitle} 🎯 (Priority Focus)`;
+        }
+      }
+
       const dayExercises = [];
       const numExercises = duration >= 60 ? 6 : (duration >= 45 ? 5 : 4);
+      const usedExerciseNames = new Set();
 
-      for (let e = 0; e < numExercises; e++) {
-        const ex = poolToUse[(activeIdx * 2 + e) % poolToUse.length] || {
-          name: 'Functional Compound Exercise',
-          target: 'Full Body'
+      // 1. Warm-up
+      const warmupEx = allDbExercises.find(ex => ex.target === 'Warm-ups' || ex.type === 'warm-up') || {
+        name: 'Dynamic Joint Mobility & Warm-up',
+        target: 'Warm-ups',
+        equipment: 'Bodyweight'
+      };
+      usedExerciseNames.add(warmupEx.name);
+      dayExercises.push({
+        name: warmupEx.name,
+        type: 'warm-up',
+        sets: 2,
+        reps: '30-45 secs',
+        recommendedWeight: 'Bodyweight',
+        restTime: 30,
+        targetMuscles: ['Full Body Mobility'],
+        difficulty: level,
+        equipment: warmupEx.equipment || 'Bodyweight',
+        reason: 'Prepares joints, elevates heart rate, and prevents injury',
+        isPriority: false,
+        gifUrl: warmupEx.gifUrl || '',
+        videoUrl: warmupEx.videoUrl || '',
+        instructions: warmupEx.instructions || ['Perform smooth rotational movements to lubricate joints.'],
+        formTips: warmupEx.formTips || 'Breathe steadily without holding your breath.',
+        commonMistakes: warmupEx.commonMistakes || 'Rushing through warm-up sets.'
+      });
+
+      // 2. Inject Dedicated Priority Exercises
+      const injectedPriorityExercises = [];
+      for (const pm of priorityToInject.slice(0, 2)) {
+        const priorityMatches = allDbExercises.filter(ex => 
+          !usedExerciseNames.has(ex.name) &&
+          ex.target !== 'Warm-ups' &&
+          (
+            (ex.target && ex.target.toLowerCase().includes(pm.toLowerCase())) ||
+            (ex.categories && ex.categories.some(c => c.toLowerCase().includes(pm.toLowerCase())))
+          )
+        );
+
+        if (priorityMatches.length > 0) {
+          const pickedEx = priorityMatches[(day * 3 + injectedPriorityExercises.length) % priorityMatches.length];
+          usedExerciseNames.add(pickedEx.name);
+          injectedPriorityExercises.push({
+            name: pickedEx.name,
+            type: 'main',
+            sets: goalConfig.sets + 1, // Bonus volume set for priority focus!
+            reps: goalConfig.reps,
+            recommendedWeight: pickedEx.defaultWeight || goalConfig.weight,
+            restTime: goalConfig.rest,
+            targetMuscles: [pm, ...(pickedEx.secondary ? [pickedEx.secondary] : [])],
+            difficulty: level || pickedEx.level || 'Intermediate',
+            equipment: pickedEx.equipment || 'Gym',
+            reason: `🎯 Priority Target: Dedicated sets for your chosen ${pm} development`,
+            isPriority: true,
+            priorityMuscle: pm,
+            gifUrl: pickedEx.gifUrl || '',
+            videoUrl: pickedEx.videoUrl || '',
+            instructions: pickedEx.instructions || ['Maintain strict mind-muscle contraction.'],
+            secondary: pickedEx.secondary || '',
+            formTips: pickedEx.formTips || 'Focus on squeezing the target muscle at peak contraction.',
+            commonMistakes: pickedEx.commonMistakes || 'Avoid using momentum or swinging weights.'
+          });
+        }
+      }
+
+      // 3. Core Compound Movements for this split
+      const matchingPool = allDbExercises.filter(ex => {
+        return !usedExerciseNames.has(ex.name) &&
+          ex.target !== 'Warm-ups' &&
+          dayConfig.target.some(t => 
+            (ex.target && ex.target.toLowerCase().includes(t.toLowerCase())) ||
+            (ex.categories && ex.categories.some(c => c.toLowerCase().includes(t.toLowerCase())))
+          );
+      });
+      const poolToUse = matchingPool.length >= 2 ? matchingPool : allDbExercises.filter(e => !usedExerciseNames.has(e.name));
+
+      const numCompoundsNeeded = Math.max(1, numExercises - 2 - injectedPriorityExercises.length);
+      for (let c = 0; c < numCompoundsNeeded; c++) {
+        const sourceEx = poolToUse[(activeIdx * 2 + c) % poolToUse.length] || {
+          name: 'Compound Movement',
+          target: dayConfig.target[0] || 'Full Body'
         };
-
-        const isWarmup = e === 0;
-        const isCooldown = e === numExercises - 1;
+        usedExerciseNames.add(sourceEx.name);
 
         dayExercises.push({
-          name: ex.name,
-          type: isWarmup ? 'warm-up' : (isCooldown ? 'cooldown' : 'main'),
-          sets: isWarmup || isCooldown ? 2 : goalConfig.sets,
-          reps: isWarmup ? '30-45 secs' : (isCooldown ? 'Stretching / 60s' : goalConfig.reps),
-          recommendedWeight: isWarmup || isCooldown ? 'Bodyweight' : (ex.defaultWeight || goalConfig.weight),
-          restTime: isWarmup || isCooldown ? 30 : goalConfig.rest,
-          targetMuscles: ex.target ? [ex.target] : dayConfig.target,
-          difficulty: level || ex.level || 'Intermediate',
-          equipment: ex.equipment || 'None',
-          reason: isWarmup ? 'Prepares joints and nervous system' : (isCooldown ? 'Aids recovery and reduces soreness' : `Targets ${ex.target || 'target muscles'} for ${goal}`),
-          gifUrl: ex.gifUrl || '',
-          videoUrl: ex.videoUrl || '',
-          instructions: ex.instructions || [],
-          secondary: ex.secondary || '',
-          formTips: ex.formTips || 'Control the movement through full range of motion.',
-          commonMistakes: ex.commonMistakes || 'Avoid using momentum or arching your back.'
+          name: sourceEx.name,
+          type: 'main',
+          sets: goalConfig.sets,
+          reps: goalConfig.reps,
+          recommendedWeight: sourceEx.defaultWeight || goalConfig.weight,
+          restTime: goalConfig.rest,
+          targetMuscles: sourceEx.target ? [sourceEx.target] : dayConfig.target,
+          difficulty: level || sourceEx.level || 'Intermediate',
+          equipment: sourceEx.equipment || 'Gym',
+          reason: `Core compound movement targeting ${sourceEx.target || dayConfig.target[0]} for ${goal}`,
+          isPriority: false,
+          gifUrl: sourceEx.gifUrl || '',
+          videoUrl: sourceEx.videoUrl || '',
+          instructions: sourceEx.instructions || ['Maintain tight core and neutral spine.'],
+          secondary: sourceEx.secondary || '',
+          formTips: sourceEx.formTips || 'Control the eccentric portion of every rep.',
+          commonMistakes: sourceEx.commonMistakes || 'Avoid rushing reps.'
         });
       }
 
+      // Append priority exercises
+      dayExercises.push(...injectedPriorityExercises);
+
+      // 4. Cooldown
+      const cooldownEx = allDbExercises.find(ex => ex.name && (ex.name.toLowerCase().includes('stretch') || ex.name.toLowerCase().includes('plank'))) || {
+        name: 'Cool-Down Mobility & Stretching',
+        target: 'Recovery',
+        equipment: 'Bodyweight'
+      };
+      dayExercises.push({
+        name: cooldownEx.name,
+        type: 'cooldown',
+        sets: 2,
+        reps: '60s hold',
+        recommendedWeight: 'Bodyweight',
+        restTime: 30,
+        targetMuscles: ['Recovery', 'Full Body'],
+        difficulty: level,
+        equipment: 'Bodyweight',
+        reason: 'Aids metabolic recovery, reduces post-workout soreness, and elongates muscle fibers',
+        isPriority: false,
+        gifUrl: cooldownEx.gifUrl || '',
+        videoUrl: cooldownEx.videoUrl || '',
+        instructions: ['Breathe deeply and gently relax into each stretch position.'],
+        formTips: 'Never bounce aggressively in deep stretches.',
+        commonMistakes: 'Skipping cooldown stretches.'
+      });
+
       sevenDaySchedule.push({
         day,
-        focus: dayConfig.focus,
+        focus: dayFocusTitle,
         estimatedDuration: Number(duration) || 45,
         exercises: dayExercises
       });
@@ -489,7 +627,8 @@ MANDATORY RULES:
 3. Rest days: Day ${restDaysList.join(', Day ')} are REST days (${restDaysList.length} rest days).
 4. On REST days, "focus" must be "Rest & Active Recovery", "estimatedDuration" must be 0, and "exercises" array must be completely empty [].
 5. On ACTIVE days, include 5-6 exercises tailored to "${split}" and "${goal}".
-6. Output ONLY raw JSON matching:
+6. USER PRIORITY MUSCLES: The user explicitly selected [${targetAreas?.join(', ') || 'Full Body'}]. You MUST include at least 1-2 dedicated exercises specifically targeting these chosen muscles on their respective workout days, highlight them in the day focus title (e.g. including "(Priority Focus)"), and set "reason" with "🎯 Priority Target: ...".
+7. Output ONLY raw JSON matching:
 {
   "schedule": [
     {

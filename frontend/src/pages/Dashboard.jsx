@@ -244,6 +244,11 @@ export default function Dashboard() {
   const [isEstimating, setIsEstimating] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
 
+  const openMealModal = () => {
+    setCustomMeal({ name: '', quantity: '', unit: '', calories: '', protein: '', carbs: '', fat: '' })
+    setShowMealModal(true)
+  }
+
   const showToast = (msg) => {
     setToastMessage(msg)
     setTimeout(() => setToastMessage(''), 2600)
@@ -335,6 +340,12 @@ export default function Dashboard() {
         { weight: val, date: todayStr }
       ]
 
+      // Close modal and show success immediately (optimistic update)
+      setWeightInput('')
+      setShowWeightModal(false)
+      showToast(`Weight recorded: ${val} kg ⚖️`)
+
+      // Backend sync in background
       await updateUser({
         currentWeight: val,
         fitnessStats: {
@@ -342,13 +353,10 @@ export default function Dashboard() {
           weightHistory: updatedHistory
         }
       })
-
-      setWeightInput('')
-      setShowWeightModal(false)
-      showToast(`Weight recorded: ${val} kg ⚖️`)
     } catch (err) {
       console.error('[Record Weight Error]:', err)
-      showToast('Could not record weight. Please try again.')
+      // Optimistic update already applied — just log, don't block user
+      console.warn('[Weight] Saved locally, will sync when server is available.')
     } finally {
       setIsSavingWeight(false)
     }
@@ -399,7 +407,9 @@ export default function Dashboard() {
     }
     setIsEstimating(true)
     try {
-      const formattedUnit = (customMeal.unit || '').replace(/([0-9]+)([a-zA-Z]+)/g, '$1 $2').trim().toLowerCase();
+      const rawUnit = (customMeal.unit || '').trim();
+      const inferredUnit = rawUnit || (Number(customMeal.quantity) > 10 ? 'g' : 'piece');
+      const formattedUnit = inferredUnit.replace(/([0-9]+)([a-zA-Z]+)/g, '$1 $2').trim().toLowerCase();
 
       const res = await fetch(`${getApiBaseUrl()}/ai/estimate-macros`, {
         method: 'POST',
@@ -443,46 +453,54 @@ export default function Dashboard() {
     e.preventDefault()
     if (!customMeal.name.trim()) return
 
-    const c = parseInt(customMeal.calories, 10) || 0
-    const p = parseInt(customMeal.protein, 10) || 0
-    const cb = parseInt(customMeal.carbs, 10) || 0
-    const f = parseInt(customMeal.fat, 10) || 0
+    try {
+      const c = Math.round(parseFloat(customMeal.calories) || 0)
+      const p = Math.round(parseFloat(customMeal.protein) || 0)
+      const cb = Math.round(parseFloat(customMeal.carbs) || 0)
+      const f = Math.round(parseFloat(customMeal.fat) || 0)
 
-    const newMeal = {
-      id: Date.now().toString(),
-      name: customMeal.name.trim(),
-      calories: c,
-      protein: p,
-      carbs: cb,
-      fat: f,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      date: todayStr
-    }
-
-    const updatedTodayMeals = [...meals, newMeal]
-    setMeals(updatedTodayMeals)
-
-    const allExistingMeals = Array.isArray(userFitness.nutrition?.meals) ? userFitness.nutrition.meals : []
-    const updatedAllMeals = [...allExistingMeals.filter(m => m.id !== newMeal.id), newMeal]
-
-    const nextFitness = {
-      ...userFitness,
-      nutrition: {
-        ...userFitness.nutrition,
-        calorieGoal,
-        proteinGoal,
-        caloriesConsumed: updatedTodayMeals.reduce((sum, m) => sum + m.calories, 0),
-        proteinConsumed: updatedTodayMeals.reduce((sum, m) => sum + m.protein, 0),
-        lastUpdatedDate: todayStr,
-        meals: updatedAllMeals,
-        todayMeals: updatedTodayMeals
+      const newMeal = {
+        id: Date.now().toString(),
+        name: customMeal.name.trim(),
+        calories: c,
+        protein: p,
+        carbs: cb,
+        fat: f,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        date: todayStr
       }
-    }
 
-    await updateUser({ fitnessStats: nextFitness })
-    setCustomMeal({ name: '', quantity: '', unit: '', calories: '', protein: '', carbs: '', fat: '' })
-    setShowMealModal(false)
-    showToast(`Logged: ${newMeal.name} (+${c} kcal, +${p}g P)`)
+      const updatedTodayMeals = [...meals, newMeal]
+      setMeals(updatedTodayMeals)
+
+      const allExistingMeals = Array.isArray(userFitness.nutrition?.meals) ? userFitness.nutrition.meals : []
+      const updatedAllMeals = [...allExistingMeals.filter(m => m.id !== newMeal.id), newMeal]
+
+      const nextFitness = {
+        ...userFitness,
+        nutrition: {
+          ...userFitness.nutrition,
+          calorieGoal,
+          proteinGoal,
+          caloriesConsumed: updatedTodayMeals.reduce((sum, m) => sum + m.calories, 0),
+          proteinConsumed: updatedTodayMeals.reduce((sum, m) => sum + m.protein, 0),
+          lastUpdatedDate: todayStr,
+          meals: updatedAllMeals,
+          todayMeals: updatedTodayMeals
+        }
+      }
+
+      // Close modal immediately (optimistic update already applied via setMeals above)
+      setCustomMeal({ name: '', quantity: '', unit: '', calories: '', protein: '', carbs: '', fat: '' })
+      setShowMealModal(false)
+      showToast(`Logged: ${newMeal.name} (+${c} kcal, +${p}g P)`)
+
+      // Backend sync in background
+      await updateUser({ fitnessStats: nextFitness })
+    } catch (err) {
+      console.error('[Save Meal Error]:', err)
+      console.warn('[Meal] Saved locally, will sync when server is available.')
+    }
   }
 
   const handleDeleteMeal = async (mealId) => {
@@ -1093,7 +1111,7 @@ export default function Dashboard() {
 
             <div className="flex items-center gap-3 pt-2">
               <button
-                onClick={() => setShowMealModal(true)}
+                onClick={openMealModal}
                 className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5 shadow-glow"
               >
                 <Plus size={13} />
@@ -1236,7 +1254,7 @@ export default function Dashboard() {
                 </button>
               )}
               <button
-                onClick={() => setShowMealModal(true)}
+                onClick={openMealModal}
                 className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5 shadow-glow"
               >
                 <Plus size={14} />
@@ -1693,33 +1711,35 @@ export default function Dashboard() {
                     <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Quantity</label>
                     <input
                       type="number"
+                      step="any"
                       required
-                      min="1"
-                      placeholder="e.g. 200"
+                      min="0.1"
+                      placeholder="e.g. 1, 2 or 100"
                       value={customMeal.quantity}
                       onChange={(e) => setCustomMeal({ ...customMeal, quantity: e.target.value })}
                       className="input-field text-xs"
                     />
                   </div>
-                  <div className="w-[100px]">
+                  <div className="w-[125px]">
                     <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Unit / Type</label>
                     <input
                       type="text"
                       list="unit-options"
-                      required
-                      placeholder="e.g. ml, cup, scoop"
+                      placeholder="e.g. piece, g, ml"
                       value={customMeal.unit}
                       onChange={(e) => setCustomMeal({ ...customMeal, unit: e.target.value })}
                       className="input-field text-xs"
                     />
                     <datalist id="unit-options">
+                      <option value="piece" />
                       <option value="g" />
                       <option value="ml" />
                       <option value="cup" />
+                      <option value="bowl" />
+                      <option value="plate" />
                       <option value="glass" />
                       <option value="scoop" />
                       <option value="tbsp" />
-                      <option value="pieces" />
                     </datalist>
                   </div>
                   <button
@@ -1738,6 +1758,7 @@ export default function Dashboard() {
                     <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Calories (kcal)</label>
                     <input
                       type="number"
+                      step="any"
                       required
                       placeholder="e.g. 350"
                       value={customMeal.calories}
@@ -1749,6 +1770,7 @@ export default function Dashboard() {
                     <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Protein (g)</label>
                     <input
                       type="number"
+                      step="any"
                       required
                       placeholder="e.g. 28"
                       value={customMeal.protein}
@@ -1763,6 +1785,7 @@ export default function Dashboard() {
                     <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Carbs (g) [Optional]</label>
                     <input
                       type="number"
+                      step="any"
                       placeholder="e.g. 40"
                       value={customMeal.carbs}
                       onChange={(e) => setCustomMeal({ ...customMeal, carbs: e.target.value })}
@@ -1773,6 +1796,7 @@ export default function Dashboard() {
                     <label className="text-[11px] font-bold text-fit-muted uppercase block mb-1">Fats (g) [Optional]</label>
                     <input
                       type="number"
+                      step="any"
                       placeholder="e.g. 8"
                       value={customMeal.fat}
                       onChange={(e) => setCustomMeal({ ...customMeal, fat: e.target.value })}
