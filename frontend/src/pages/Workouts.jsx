@@ -43,6 +43,7 @@ import ExerciseVideoPlayer from '../components/ExerciseVideoPlayer.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { useWorkout } from '../context/WorkoutContext.jsx'
 import { getLocalDateString } from '../utils/metabolicEngine.js'
+import useScrollLock from '../hooks/useScrollLock.js'
 
 export const getExerciseThumbnail = (ex) => {
   if (!ex) return ''
@@ -444,6 +445,8 @@ export default function Workouts() {
   const [achievements, setAchievements] = useState([])
   const [selectedExerciseInfo, setSelectedExerciseInfo] = useState(null)
   const [logToast, setLogToast] = useState(null)
+
+  useScrollLock(Boolean(selectedExerciseInfo))
 
   // Today's recommended split state (allows switching)
   const [selectedTodaySplitIndex, setSelectedTodaySplitIndex] = useState(null)
@@ -2938,8 +2941,14 @@ CRITICAL:
 
       {/* EXERCISE DETAIL OVERLAY MODAL */}
       {selectedExerciseInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-fit-bg/90 backdrop-blur-md animate-fadeIn">
-          <div className="card w-full max-w-lg max-h-[90vh] overflow-y-auto border border-fit-border bg-fit-surface p-4 sm:p-6 space-y-4 shadow-2xl rounded-2xl">
+        <div
+          onClick={() => setSelectedExerciseInfo(null)}
+          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md overscroll-none animate-fadeIn"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="card w-full max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain border border-fit-border bg-fit-surface p-4 sm:p-6 space-y-4 shadow-2xl rounded-t-3xl sm:rounded-2xl"
+          >
             {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-fit-border/60 pb-3">
               <div>

@@ -9,6 +9,7 @@ import { workoutApi, exerciseApi } from '../services/api.js'
 import ExerciseVideoPlayer from '../components/ExerciseVideoPlayer.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { getLocalDateString } from '../utils/metabolicEngine.js'
+import useScrollLock from '../hooks/useScrollLock.js'
 
 export default function WorkoutDetail() {
   const { id } = useParams()
@@ -45,6 +46,8 @@ export default function WorkoutDetail() {
   const [showIncompleteModal, setShowIncompleteModal] = useState(false)
   const [hasLoggedSession, setHasLoggedSession] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  useScrollLock(Boolean(selectedInstructionEx) || showIncompleteModal || showCompletionModal)
 
   // Timer intervals
   const sessionTimerRef = useRef(null)
@@ -845,8 +848,14 @@ export default function WorkoutDetail() {
 
       {/* INSTRUCTIONS MODAL DURING WORKOUT */}
       {selectedInstructionEx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-fit-bg/90 backdrop-blur-sm">
-          <div className="card w-full max-w-md max-h-[80vh] overflow-y-auto border border-fit-border bg-fit-surface p-5 space-y-4">
+        <div
+          onClick={() => setSelectedInstructionEx(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-fit-bg/90 backdrop-blur-sm overscroll-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="card w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain border border-fit-border bg-fit-surface p-5 space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-fit-border pb-3">
               <div>
                 <span className="chip px-2 py-0.5 text-[9px] font-bold border-fit-primary/40 bg-fit-primary/10 text-fit-primary rounded-md uppercase">
@@ -980,7 +989,7 @@ export default function WorkoutDetail() {
       {/* INCOMPLETE WORKOUT VALIDATION MODAL */}
       <AnimatePresence>
         {showIncompleteModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-fit-bg/90 backdrop-blur-md">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-fit-bg/90 backdrop-blur-md overscroll-none">
             <motion.div
               initial={{ scale: 0.9, opacity: 0, y: 20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -1079,7 +1088,7 @@ export default function WorkoutDetail() {
       {/* CONGRATULATIONS COMPLETION MODAL */}
       <AnimatePresence>
         {showCompletionModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-fit-bg/90 backdrop-blur-md">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-fit-bg/90 backdrop-blur-md overscroll-none">
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}

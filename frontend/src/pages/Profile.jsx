@@ -6,6 +6,7 @@ import {
 import AppLayout from '../components/AppLayout.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { authApi } from '../services/api.js'
+import useScrollLock from '../hooks/useScrollLock.js'
 
 export default function Profile() {
   const navigate = useNavigate()
@@ -83,6 +84,8 @@ export default function Profile() {
   }
 
   const [showActivityModal, setShowActivityModal] = useState(false)
+
+  useScrollLock(Boolean(showEditModal || showActivityModal))
   const [activityLogs, setActivityLogs] = useState([])
   const [loadingActivity, setLoadingActivity] = useState(false)
 
@@ -249,8 +252,14 @@ export default function Profile() {
 
       {/* Edit Profile Modal */}
       {showEditModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-fit-surface border border-fit-border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+        <div
+          onClick={() => setShowEditModal(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overscroll-none animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-fit-surface border border-fit-border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 max-h-[88dvh] overflow-y-auto overscroll-contain"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-fit-border">
               <div className="flex items-center gap-2">
                 <User size={18} className="text-fit-primary" />
@@ -421,8 +430,14 @@ export default function Profile() {
       )}
       {/* Activity History & Audit Log Modal */}
       {showActivityModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="card w-full max-w-lg max-h-[85vh] flex flex-col border-fit-border bg-fit-surface shadow-2xl p-0 overflow-hidden">
+        <div
+          onClick={() => setShowActivityModal(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overscroll-none animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="card w-full max-w-lg max-h-[85dvh] flex flex-col border-fit-border bg-fit-surface shadow-2xl p-0 overflow-hidden"
+          >
             <div className="p-4 border-b border-fit-border flex items-center justify-between bg-fit-surface2/50">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-fit-primary/10 flex items-center justify-center text-fit-primary">
@@ -441,7 +456,7 @@ export default function Profile() {
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto flex-1 space-y-3">
+            <div className="p-4 overflow-y-auto overscroll-contain flex-1 space-y-3">
               {loadingActivity ? (
                 <div className="py-12 flex flex-col items-center justify-center text-center">
                   <Loader2 size={32} className="animate-spin text-fit-primary mb-2" />

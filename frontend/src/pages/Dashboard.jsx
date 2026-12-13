@@ -42,6 +42,7 @@ import AppLayout from '../components/AppLayout.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { calculateMetabolicMetrics, getLocalDateString } from '../utils/metabolicEngine.js'
 import { getApiBaseUrl } from '../services/api.js'
+import useScrollLock from '../hooks/useScrollLock.js'
 
 // Friendly non-repeating date formatter
 function formatFriendlyDate(dateStr) {
@@ -243,6 +244,8 @@ export default function Dashboard() {
   const [showMealModal, setShowMealModal] = useState(false)
   const [isEstimating, setIsEstimating] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
+
+  useScrollLock(showProfileModal || showWeightModal || showMealModal)
 
   const openMealModal = () => {
     setCustomMeal({ name: '', quantity: '', unit: '', calories: '', protein: '', carbs: '', fat: '' })
@@ -1433,12 +1436,16 @@ export default function Dashboard() {
       {/* ========================================================================= */}
       <AnimatePresence>
         {showProfileModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div
+            onClick={() => setShowProfileModal(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overscroll-none"
+          >
             <motion.div
+              onClick={(e) => e.stopPropagation()}
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="card p-6 w-full max-w-lg bg-fit-surface border-fit-primary/40 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+              className="card p-6 w-full max-w-lg bg-fit-surface border-fit-primary/40 shadow-2xl space-y-4 max-h-[88dvh] overflow-y-auto overscroll-contain"
             >
               <div className="flex items-center justify-between border-b border-fit-border pb-3">
                 <div className="flex items-center gap-2">
@@ -1609,12 +1616,16 @@ export default function Dashboard() {
       {/* ========================================================================= */}
       <AnimatePresence>
         {showWeightModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div
+            onClick={() => setShowWeightModal(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overscroll-none"
+          >
             <motion.div
+              onClick={(e) => e.stopPropagation()}
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="card p-6 w-full max-w-sm bg-fit-surface border-fit-primary/40 shadow-2xl space-y-4"
+              className="card p-6 w-full max-w-sm bg-fit-surface border-fit-primary/40 shadow-2xl space-y-4 max-h-[88dvh] overflow-y-auto overscroll-contain"
             >
               <div className="flex items-center justify-between border-b border-fit-border pb-3">
                 <div className="flex items-center gap-2">
@@ -1673,12 +1684,16 @@ export default function Dashboard() {
       {/* ========================================================================= */}
       <AnimatePresence>
         {showMealModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div
+            onClick={() => setShowMealModal(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overscroll-none"
+          >
             <motion.div
+              onClick={(e) => e.stopPropagation()}
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="card p-6 w-full max-w-md bg-fit-surface border-fit-primary/40 shadow-2xl space-y-4"
+              className="card p-6 w-full max-w-md bg-fit-surface border-fit-primary/40 shadow-2xl space-y-4 max-h-[88dvh] overflow-y-auto overscroll-contain"
             >
               <div className="flex items-center justify-between border-b border-fit-border pb-3">
                 <div className="flex items-center gap-2">

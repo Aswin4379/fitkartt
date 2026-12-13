@@ -19,6 +19,7 @@ import BodyCareQuestionnaire from '../components/BodyCare/BodyCareQuestionnaire.
 import BodyCareResults from '../components/BodyCare/BodyCareResults.jsx';
 import BodyCareFollowUpChat from '../components/BodyCare/BodyCareFollowUpChat.jsx';
 import { bodyCareApi } from '../services/api.js';
+import useScrollLock from '../hooks/useScrollLock.js';
 
 export default function FitnessBodyCare() {
   const navigate = useNavigate();
@@ -50,6 +51,8 @@ export default function FitnessBodyCare() {
 
   // Saved history state
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  useScrollLock(historyOpen);
   const [historyItems, setHistoryItems] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -331,8 +334,14 @@ export default function FitnessBodyCare() {
 
       {/* Assessment History Slide-over Drawer */}
       {historyOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-md bg-fit-surface border-l border-fit-border h-full p-6 flex flex-col shadow-2xl overflow-y-auto">
+        <div
+          onClick={() => setHistoryOpen(false)}
+          className="fixed inset-0 z-[100] flex justify-end bg-black/60 backdrop-blur-sm overscroll-none animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-fit-surface border-l border-fit-border h-full p-6 flex flex-col shadow-2xl overflow-y-auto overscroll-contain"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-fit-border">
               <div className="flex items-center gap-2">
                 <History className="text-teal-500" size={20} />

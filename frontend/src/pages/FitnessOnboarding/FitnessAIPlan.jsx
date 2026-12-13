@@ -4,6 +4,7 @@ import { Sparkles, Calendar as CalendarIcon, CheckCircle2, Play, Lock, Info, Act
 import { useWorkout } from '../../context/WorkoutContext.jsx';
 import { useUser } from '../../context/UserContext.jsx';
 import FitnessDayModal from './FitnessDayModal.jsx';
+import useScrollLock from '../../hooks/useScrollLock.js';
 
 export default function FitnessAIPlan({ fitnessPlan }) {
   const [selectedDay, setSelectedDay] = useState(null);
@@ -12,6 +13,8 @@ export default function FitnessAIPlan({ fitnessPlan }) {
   const navigate = useNavigate();
   const { startWorkout, activeWorkout, cancelWorkout } = useWorkout();
   const { user, resetFitnessPlan } = useUser();
+
+  useScrollLock(showResetConfirm);
 
   if (!fitnessPlan || !fitnessPlan.onboarded) {
     return (
@@ -194,7 +197,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
       )}
 
       {/* Horizontal Scroll Calendar */}
-      <div className="flex gap-4 overflow-x-auto pb-4 snap-x hide-scrollbar">
+      <div className="flex gap-4 overflow-x-auto overscroll-x-contain pb-4 snap-x hide-scrollbar">
         {fitnessPlan.schedule?.map((day) => {
           const isThisDayActive = Boolean(
             activeWorkout && (
@@ -341,8 +344,14 @@ export default function FitnessAIPlan({ fitnessPlan }) {
 
       {/* Cancel Plan Confirmation Modal */}
       {showResetConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-fit-surface border border-fit-border rounded-2xl max-w-md w-full p-6 shadow-2xl relative text-fit-text space-y-5">
+        <div
+          onClick={() => !isResetting && setShowResetConfirm(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overscroll-none animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-fit-surface border border-fit-border rounded-2xl max-w-md w-full p-6 shadow-2xl relative text-fit-text space-y-5 max-h-[88dvh] overflow-y-auto overscroll-contain"
+          >
             <button
               onClick={() => !isResetting && setShowResetConfirm(false)}
               className="absolute top-4 right-4 text-fit-muted hover:text-fit-text p-1.5 rounded-lg hover:bg-fit-surface2 transition-colors cursor-pointer"
