@@ -23,6 +23,31 @@ const getAuthToken = () => {
   }
 };
 
+let lastWarmupAt = 0;
+
+/**
+ * Quietly pings /api/health to wake up sleeping cloud hosts (e.g. Render Free Tier)
+ * while the user is filling out Login / Signup / Forgot Password forms.
+ */
+export const warmUpServer = () => {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastWarmupAt < 30000) return;
+  lastWarmupAt = now;
+  fetch(`${getApiBaseUrl()}/health`, { method: 'GET', mode: 'cors' }).catch(() => {});
+};
+
+const isTransientNetworkFailure = (err) => {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.name === 'TypeError' ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed') ||
+    msg.includes('network request failed')
+  );
+};
+
 const customFetch = async (endpoint, options = {}) => {
   const url = `${getApiBaseUrl()}${endpoint}`;
   const token = getAuthToken();
@@ -34,21 +59,45 @@ const customFetch = async (endpoint, options = {}) => {
     ...(options.headers || {})
   };
 
-  try {
-    const res = await fetch(url, {
-      ...options,
-      headers
-    });
+  const maxAttempts = 3; // Initial attempt + up to 2 cold-start / network retries
+  let lastError = null;
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.message || `Request failed with status ${res.status}`);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const fetchOptions = { ...options, headers };
+      if (!fetchOptions.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        fetchOptions.signal = AbortSignal.timeout(30000);
+      }
+
+      const res = await fetch(url, fetchOptions);
+
+      // Retry transient 502/503/504 responses while Render container finishes booting
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, attempt * 2000));
+        continue;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || `Request failed with status ${res.status}`);
+      }
+      return data;
+    } catch (err) {
+      lastError = err;
+      const shouldRetry = isTransientNetworkFailure(err) && attempt < maxAttempts;
+      if (shouldRetry) {
+        await new Promise((r) => setTimeout(r, attempt * 1800));
+        continue;
+      }
+      break;
     }
-    return data;
-  } catch (err) {
-    console.warn(`[API Fetch Error]: ${endpoint}`, err.message);
-    throw err;
   }
+
+  console.warn(`[API Fetch Error]: ${endpoint}`, lastError?.message);
+  if (isTransientNetworkFailure(lastError) || lastError?.name === 'TimeoutError') {
+    throw new Error('Unable to reach FitKart server right now. The server may be waking up or your network dropped — please wait a few seconds and try again.');
+  }
+  throw lastError;
 };
 
 // Auth API

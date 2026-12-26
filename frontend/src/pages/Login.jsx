@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Mail, Lock, Eye, EyeOff, CheckCircle2 } from 'lucide-react'
 import { useUser } from '../context/UserContext.jsx'
+import { warmUpServer } from '../services/api.js'
 import { GoogleLogin } from '@react-oauth/google'
 
 export default function Login() {
@@ -14,6 +15,10 @@ export default function Login() {
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState(location.state?.successMessage || '')
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    warmUpServer()
+  }, [])
 
   const submit = async (e) => {
     e.preventDefault()

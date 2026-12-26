@@ -1,15 +1,19 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Mail, KeyRound } from 'lucide-react'
 import PageHeader from '../components/PageHeader.jsx'
-import { authApi } from '../services/api.js'
+import { authApi, warmUpServer } from '../services/api.js'
 
 export default function ForgotPassword() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    warmUpServer()
+  }, [])
 
   const submit = async (e) => {
     e.preventDefault()

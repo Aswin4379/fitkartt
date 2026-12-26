@@ -20,6 +20,9 @@ const smtpPass = process.env.SMTP_PASS || process.env.EMAIL_PASS || '';
 const isSmtpConfigured = () =>
   Boolean(smtpUser && smtpPass && !smtpPass.includes('put_your') && !smtpPass.includes('your_16_digit'));
 
+// Avoid repeated 5s hangs when cloud host blocks outbound SMTP ports (e.g. Render Free Tier)
+let smtpBlockedUntil = 0;
+
 const transporter = nodemailer.createTransport({
   family: 4, // Force IPv4 for reliable cloud SMTP handshakes
   host: smtpHost,
@@ -27,9 +30,9 @@ const transporter = nodemailer.createTransport({
   secure: smtpSecure,
   pool: true,
   maxConnections: 3,
-  connectionTimeout: 5000,
-  greetingTimeout: 5000,
-  socketTimeout: 8000,
+  connectionTimeout: 4000,
+  greetingTimeout: 4000,
+  socketTimeout: 6000,
   auth: {
     user: smtpUser,
     pass: smtpPass
@@ -242,7 +245,7 @@ export const sendTransactionalEmail = async ({ to, subject, text, html, replyTo:
   }
 
   // 2. Primary SMTP (Nodemailer with verified sender + explicit envelope + aligned headers)
-  if (isSmtpConfigured() && fromEmail) {
+  if (isSmtpConfigured() && fromEmail && Date.now() >= smtpBlockedUntil) {
     try {
       const info = await transporter.sendMail({
         from: `"${fromName}" <${fromEmail}>`,
@@ -259,10 +262,15 @@ export const sendTransactionalEmail = async ({ to, subject, text, html, replyTo:
         },
         headers: transactionalHeaders
       });
+      smtpBlockedUntil = 0;
       console.log(`[Email] Delivered via SMTP (${smtpHost}) to ${to} [msgId=${info.messageId}]`);
       return { delivered: true, channel: 'smtp', messageId: info.messageId };
     } catch (smtpErr) {
-      console.error('[Nodemailer Error]:', smtpErr.message);
+      const msg = String(smtpErr.message || '');
+      if (msg.includes('timeout') || msg.includes('ETIMEDOUT') || msg.includes('ENETUNREACH') || msg.includes('ECONNREFUSED')) {
+        smtpBlockedUntil = Date.now() + 10 * 60 * 1000;
+      }
+      console.error('[Nodemailer Error]:', msg);
     }
   }
 
@@ -301,11 +309,16 @@ export const verifyTransporter = async () => {
 
   try {
     await transporter.verify();
+    smtpBlockedUntil = 0;
     console.log(`[SMTP Connected]: Ready to send transactional emails via ${smtpHost} as ${smtpUser}`);
     return true;
   } catch (error) {
+    const msg = String(error.message || '');
+    if (msg.includes('timeout') || msg.includes('ETIMEDOUT') || msg.includes('ENETUNREACH') || msg.includes('ECONNREFUSED')) {
+      smtpBlockedUntil = Date.now() + 10 * 60 * 1000;
+    }
     console.warn('\n[SMTP NOTICE]: Failed to connect to SMTP server.');
-    console.warn('[SMTP ERROR DETAILS]:', error.message);
+    console.warn('[SMTP ERROR DETAILS]:', msg);
     return false;
   }
 };
