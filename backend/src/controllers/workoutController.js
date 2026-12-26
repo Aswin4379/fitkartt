@@ -435,6 +435,74 @@ function doesExerciseMatchTarget(ex, targetName) {
   return false;
 }
 
+const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function pickStrictExercisesForMuscle(allowedPool = [], muscleName = '', countNeeded = 4, usedNames = new Set(), seedOffset = 0) {
+  const canonical = String(muscleName || '').trim();
+  const key = canonical.toLowerCase();
+  if (!key) return [];
+
+  // Tier 1: True primary target match (avoids e.g. Chest presses when user asked for Triceps, or Pull-ups when Biceps has dumbbells)
+  const isTier1Match = (ex) => {
+    const t = String(ex?.target || '').trim().toLowerCase();
+    if (key === 'chest') return t === 'chest' || t === 'push-ups';
+    if (key === 'back') return t === 'back' || t === 'pull-ups';
+    if (key === 'triceps') return t === 'triceps';
+    if (key === 'biceps') return t === 'biceps';
+    if (key === 'shoulders') return t === 'shoulders';
+    if (key === 'forearms') return t === 'forearms';
+    if (key === 'legs') return t === 'legs';
+    if (key === 'abs & core' || key === 'abs' || key === 'core') return t === 'abs & core' || t === 'abs' || t === 'core';
+    return t.includes(key);
+  };
+
+  // Tier 2: Category / secondary / bodyweight fallback ONLY if Tier 1 has fewer than countNeeded
+  const isTier2Match = (ex) => {
+    const nameL = String(ex?.name || '').toLowerCase();
+    const t = String(ex?.target || '').trim().toLowerCase();
+    if (t === 'warm-ups') {
+      if (key === 'legs') {
+        return ['squat', 'lunge', 'knee', 'jack', 'burpee', 'mountain climber', 'calf'].some(k => nameL.includes(k));
+      }
+      if (key === 'shoulders') {
+        return ['arm circle', 'shoulder', 'plank'].some(k => nameL.includes(k));
+      }
+      return false;
+    }
+    return doesExerciseMatchTarget(ex, canonical);
+  };
+
+  const tier1 = allowedPool.filter(ex => !usedNames.has(ex.name) && isTier1Match(ex));
+  const picked = [];
+
+  if (tier1.length > 0) {
+    const start = seedOffset % tier1.length;
+    for (let i = 0; i < tier1.length && picked.length < countNeeded; i++) {
+      const ex = tier1[(start + i) % tier1.length];
+      if (!usedNames.has(ex.name)) {
+        usedNames.add(ex.name);
+        picked.push(ex);
+      }
+    }
+  }
+
+  if (picked.length < countNeeded) {
+    const tier2 = allowedPool.filter(ex => !usedNames.has(ex.name) && isTier2Match(ex));
+    if (tier2.length > 0) {
+      const start = seedOffset % tier2.length;
+      for (let i = 0; i < tier2.length && picked.length < countNeeded; i++) {
+        const ex = tier2[(start + i) % tier2.length];
+        if (!usedNames.has(ex.name)) {
+          usedNames.add(ex.name);
+          picked.push(ex);
+        }
+      }
+    }
+  }
+
+  return picked;
+}
+
 function buildStructuredWeeklySchedule({
   daysPerWeek = 4,
   split = 'Full Body',
@@ -444,6 +512,7 @@ function buildStructuredWeeklySchedule({
   equipment = ['Bodyweight'],
   targetAreas = ['fullbody'],
   workoutDays = null,
+  dayPlans = null,
   restStyle = 'consecutive',
   allDbExercises = []
 }) {
@@ -527,12 +596,69 @@ function buildStructuredWeeklySchedule({
 
   for (let day = 1; day <= 7; day++) {
     const isActive = activeDaysMap[day - 1];
+    const weekdayName = WEEKDAY_NAMES[day - 1] || `Day ${day}`;
+    const rawCustomMuscles = dayPlans && (dayPlans[day] || dayPlans[String(day)]);
+    const customDayMuscles = Array.isArray(rawCustomMuscles)
+      ? Array.from(new Set(rawCustomMuscles.map(m => String(m || '').trim()).filter(Boolean)))
+      : [];
+
     if (!isActive) {
       sevenDaySchedule.push({
         day,
-        focus: 'Rest & Active Recovery',
+        focus: `${weekdayName}: Rest & Active Recovery`,
         estimatedDuration: 0,
         exercises: []
+      });
+    } else if (customDayMuscles.length > 0) {
+      // Strictly build exact targeted exercises (e.g. 4 Chest + 4 Triceps = 8) ONLY from user's selected muscles for this weekday
+      const perMuscleCount = customDayMuscles.length <= 2 ? 4 : 3;
+      const usedExerciseNames = new Set();
+      const dayExercises = [];
+
+      customDayMuscles.forEach((muscleLabel, mIdx) => {
+        const pickedList = pickStrictExercisesForMuscle(
+          allowedPool,
+          muscleLabel,
+          perMuscleCount,
+          usedExerciseNames,
+          (day - 1) * 3 + mIdx * 2
+        );
+        pickedList.forEach(pickedEx => {
+          const isBw = String(pickedEx.equipment || '').toLowerCase() === 'bodyweight';
+          dayExercises.push({
+            exerciseId: pickedEx.id || '',
+            name: pickedEx.name,
+            type: 'main',
+            sets: goalConfig.sets,
+            reps: goalConfig.reps,
+            recommendedWeight: isBw ? 'Bodyweight' : (pickedEx.defaultWeight || goalConfig.weight),
+            restTime: goalConfig.rest,
+            targetMuscles: [muscleLabel, ...(pickedEx.secondary && pickedEx.secondary.toLowerCase() !== muscleLabel.toLowerCase() ? [pickedEx.secondary] : [])],
+            difficulty: level || pickedEx.level || 'Intermediate',
+            equipment: pickedEx.equipment || 'Bodyweight',
+            reason: `Dedicated ${muscleLabel} workout (${weekdayName} custom plan for ${goal})`,
+            isPriority: true,
+            priorityMuscle: muscleLabel,
+            gifUrl: pickedEx.gifUrl || '',
+            imageUrl: pickedEx.imageUrl || '',
+            image2Url: pickedEx.image2Url || '',
+            videoUrl: pickedEx.videoUrl || '',
+            instructions: pickedEx.instructions || ['Control both concentric and eccentric phases with strict form.'],
+            secondary: pickedEx.secondary || '',
+            formTips: pickedEx.formTips || 'Focus on full range of motion and mind-muscle connection.',
+            commonMistakes: pickedEx.commonMistakes || 'Avoid swinging or using momentum.'
+          });
+        });
+      });
+
+      const countTag = customDayMuscles.length === 1
+        ? `${perMuscleCount} Workouts`
+        : customDayMuscles.map(() => perMuscleCount).join('+') + ' Targeted';
+      sevenDaySchedule.push({
+        day,
+        focus: `${weekdayName}: ${customDayMuscles.join(' & ')} (${countTag})`,
+        estimatedDuration: Number(duration) || 45,
+        exercises: dayExercises
       });
     } else {
       const dayConfig = splitFoci[activeIdx % splitFoci.length];
@@ -734,9 +860,14 @@ function buildStructuredWeeklySchedule({
 
 export const generateAIPlan = async (req, res) => {
   try {
-    const { goal, gender, weight, height, age, targetAreas, level, equipment, daysPerWeek, duration, split, workoutDays, restStyle } = req.body;
+    const { goal, gender, weight, height, age, targetAreas, level, equipment, daysPerWeek, duration, split, workoutDays, dayPlans, restStyle } = req.body;
     const GROQ_API_KEY = process.env.GROQ_API_KEY;
     const numDaysPerWeek = Math.min(6, Math.max(2, Number(daysPerWeek) || 4));
+    const hasCustomDayPlans = Boolean(
+      dayPlans &&
+      typeof dayPlans === 'object' &&
+      Object.values(dayPlans).some(arr => Array.isArray(arr) && arr.length > 0)
+    );
 
     // Determine active workout days vs rest days
     let activeDaysList = [];
@@ -765,7 +896,7 @@ export const generateAIPlan = async (req, res) => {
 
     let sevenDaySchedule = null;
 
-    if (GROQ_API_KEY) {
+    if (GROQ_API_KEY && !hasCustomDayPlans) {
       try {
         const prompt = `You are an elite fitness coach AI.
 Generate a structured 7-day workout schedule (Day 1 to Day 7) for a ${age || 25}yo ${gender || 'Male'}, ${weight || 70}kg, ${height || 175}cm.
@@ -856,6 +987,7 @@ MANDATORY RULES:
         equipment,
         targetAreas,
         workoutDays: activeDaysList,
+        dayPlans,
         restStyle,
         allDbExercises
       });

@@ -126,6 +126,97 @@ function doesExerciseMatchTarget(ex, targetName) {
   return false;
 }
 
+const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const CUSTOM_DAY_MUSCLES = ['Chest', 'Triceps', 'Back', 'Biceps', 'Shoulders', 'Legs', 'Abs & Core', 'Forearms'];
+
+const MUSCLE_PARSE_RULES = [
+  { key: 'Chest', regex: /\b(chest|pecs?|pectorals?|push[- ]?ups?)\b/i },
+  { key: 'Triceps', regex: /\b(tricept?s?|tricep|tri)\b/i },
+  { key: 'Biceps', regex: /\b(bicept?s?|bicep|bi)\b/i },
+  { key: 'Back', regex: /\b(back|lats?|rhomboids?|pull[- ]?ups?)\b/i },
+  { key: 'Shoulders', regex: /\b(shoulders?|delts?|deltoids?)\b/i },
+  { key: 'Legs', regex: /\b(legs?|quads?|hamstrings?|glutes?|calves|calf|squats?)\b/i },
+  { key: 'Forearms', regex: /\b(forearms?|wrists?)\b/i },
+  { key: 'Abs & Core', regex: /\b(abs|core|obliques?|sixpack)\b/i }
+];
+
+function parseMuscleInput(rawText = '') {
+  const str = String(rawText || '');
+  if (!str.trim()) return [];
+  const matches = [];
+  for (const rule of MUSCLE_PARSE_RULES) {
+    const m = rule.regex.exec(str);
+    if (m) matches.push({ key: rule.key, index: m.index });
+  }
+  matches.sort((a, b) => a.index - b.index);
+  return Array.from(new Set(matches.map(m => m.key)));
+}
+
+function pickStrictExercisesForMuscle(allowedPool = [], muscleName = '', countNeeded = 4, usedNames = new Set(), seedOffset = 0) {
+  const canonical = String(muscleName || '').trim();
+  const key = canonical.toLowerCase();
+  if (!key) return [];
+
+  const isTier1Match = (ex) => {
+    const t = String(ex?.target || '').trim().toLowerCase();
+    if (key === 'chest') return t === 'chest' || t === 'push-ups';
+    if (key === 'back') return t === 'back' || t === 'pull-ups';
+    if (key === 'triceps') return t === 'triceps';
+    if (key === 'biceps') return t === 'biceps';
+    if (key === 'shoulders') return t === 'shoulders';
+    if (key === 'forearms') return t === 'forearms';
+    if (key === 'legs') return t === 'legs';
+    if (key === 'abs & core' || key === 'abs' || key === 'core') return t === 'abs & core' || t === 'abs' || t === 'core';
+    return t.includes(key);
+  };
+
+  const isTier2Match = (ex) => {
+    const nameL = String(ex?.name || '').toLowerCase();
+    const t = String(ex?.target || '').trim().toLowerCase();
+    if (t === 'warm-ups') {
+      if (key === 'legs') {
+        return ['squat', 'lunge', 'knee', 'jack', 'burpee', 'mountain climber', 'calf'].some(k => nameL.includes(k));
+      }
+      if (key === 'shoulders') {
+        return ['arm circle', 'shoulder', 'plank'].some(k => nameL.includes(k));
+      }
+      return false;
+    }
+    return doesExerciseMatchTarget(ex, canonical);
+  };
+
+  const tier1 = allowedPool.filter(ex => !usedNames.has(ex.name) && isTier1Match(ex));
+  const picked = [];
+
+  if (tier1.length > 0) {
+    const start = seedOffset % tier1.length;
+    for (let i = 0; i < tier1.length && picked.length < countNeeded; i++) {
+      const ex = tier1[(start + i) % tier1.length];
+      if (!usedNames.has(ex.name)) {
+        usedNames.add(ex.name);
+        picked.push(ex);
+      }
+    }
+  }
+
+  if (picked.length < countNeeded) {
+    const tier2 = allowedPool.filter(ex => !usedNames.has(ex.name) && isTier2Match(ex));
+    if (tier2.length > 0) {
+      const start = seedOffset % tier2.length;
+      for (let i = 0; i < tier2.length && picked.length < countNeeded; i++) {
+        const ex = tier2[(start + i) % tier2.length];
+        if (!usedNames.has(ex.name)) {
+          usedNames.add(ex.name);
+          picked.push(ex);
+        }
+      }
+    }
+  }
+
+  return picked;
+}
+
 // Resilient localized 30-day program generator in case remote API is deploying or unreachable
 function generateFallbackPlan(formData) {
   const goal = formData.goal || 'Build Muscle';
@@ -216,12 +307,68 @@ function generateFallbackPlan(formData) {
 
   for (let day = 1; day <= 7; day++) {
     const isActive = activeDaysMap[day - 1];
+    const weekdayName = WEEKDAY_NAMES[day - 1] || `Day ${day}`;
+    const rawCustomMuscles = formData.dayPlans && (formData.dayPlans[day] || formData.dayPlans[String(day)]);
+    const customDayMuscles = Array.isArray(rawCustomMuscles)
+      ? Array.from(new Set(rawCustomMuscles.map(m => String(m || '').trim()).filter(Boolean)))
+      : [];
+
     if (!isActive) {
       sevenDaySchedule.push({
         day,
-        focus: 'Rest & Active Recovery',
+        focus: `${weekdayName}: Rest & Active Recovery`,
         estimatedDuration: 0,
         exercises: []
+      });
+    } else if (customDayMuscles.length > 0) {
+      const perMuscleCount = customDayMuscles.length <= 2 ? 4 : 3;
+      const usedExerciseNames = new Set();
+      const dayExercises = [];
+
+      customDayMuscles.forEach((muscleLabel, mIdx) => {
+        const pickedList = pickStrictExercisesForMuscle(
+          allowedPool,
+          muscleLabel,
+          perMuscleCount,
+          usedExerciseNames,
+          (day - 1) * 3 + mIdx * 2
+        );
+        pickedList.forEach(pickedEx => {
+          const isBw = String(pickedEx.equipment || '').toLowerCase() === 'bodyweight';
+          dayExercises.push({
+            exerciseId: pickedEx.id || '',
+            name: pickedEx.name,
+            type: 'main',
+            sets: goalConfig.sets,
+            reps: goalConfig.reps,
+            recommendedWeight: isBw ? 'Bodyweight' : (pickedEx.defaultWeight || goalConfig.weight),
+            restTime: goalConfig.rest,
+            targetMuscles: [muscleLabel, ...(pickedEx.secondary && pickedEx.secondary.toLowerCase() !== muscleLabel.toLowerCase() ? [pickedEx.secondary] : [])],
+            difficulty: level || pickedEx.level || 'Intermediate',
+            equipment: pickedEx.equipment || 'Bodyweight',
+            reason: `Dedicated ${muscleLabel} workout (${weekdayName} custom plan for ${goal})`,
+            isPriority: true,
+            priorityMuscle: muscleLabel,
+            gifUrl: pickedEx.gifUrl || '',
+            imageUrl: pickedEx.imageUrl || '',
+            image2Url: pickedEx.image2Url || '',
+            videoUrl: pickedEx.videoUrl || '',
+            instructions: pickedEx.instructions || ['Control both concentric and eccentric phases with strict form.'],
+            secondary: pickedEx.secondary || '',
+            formTips: pickedEx.formTips || 'Focus on full range of motion and mind-muscle connection.',
+            commonMistakes: pickedEx.commonMistakes || 'Avoid swinging or using momentum.'
+          });
+        });
+      });
+
+      const countTag = customDayMuscles.length === 1
+        ? `${perMuscleCount} Workouts`
+        : customDayMuscles.map(() => perMuscleCount).join('+') + ' Targeted';
+      sevenDaySchedule.push({
+        day,
+        focus: `${weekdayName}: ${customDayMuscles.join(' & ')} (${countTag})`,
+        estimatedDuration: duration,
+        exercises: dayExercises
       });
     } else {
       const dayConfig = splitFoci[activeIdx % splitFoci.length];
@@ -491,9 +638,11 @@ export default function FitnessOnboarding() {
     split: 'Push/Pull/Legs',
     restStyle: 'consecutive',
     workoutDays: [1, 2, 3, 4],
+    dayPlans: {},
     targetAreas: []
   });
 
+  const [dayMuscleInputs, setDayMuscleInputs] = useState({});
   const [errorMsg, setErrorMsg] = useState('');
 
   // Live BMI & BMR Calculations
@@ -556,6 +705,66 @@ export default function FitnessOnboarding() {
         workoutDays: updated,
         daysPerWeek: updated.length,
         restStyle: 'custom'
+      };
+    });
+  };
+
+  const applyWeekdayPreset = (daysArray) => {
+    setErrorMsg('');
+    setFormData(prev => ({
+      ...prev,
+      workoutDays: daysArray,
+      daysPerWeek: daysArray.length,
+      restStyle: daysArray.length === 6 ? 'consecutive' : 'custom'
+    }));
+  };
+
+  const handleDayMuscleInput = (dayNum, rawValue) => {
+    setErrorMsg('');
+    setDayMuscleInputs(prev => ({ ...prev, [dayNum]: rawValue }));
+    const parsed = parseMuscleInput(rawValue);
+    setFormData(prev => {
+      const currentDays = Array.isArray(prev.workoutDays) && prev.workoutDays.length > 0
+        ? [...prev.workoutDays]
+        : Array.from({ length: prev.daysPerWeek }, (_, i) => i + 1);
+      const nextDays = parsed.length > 0 && !currentDays.includes(dayNum) && currentDays.length < 6
+        ? [...currentDays, dayNum].sort((a, b) => a - b)
+        : currentDays;
+      return {
+        ...prev,
+        workoutDays: nextDays,
+        daysPerWeek: nextDays.length,
+        dayPlans: {
+          ...(prev.dayPlans || {}),
+          [dayNum]: parsed
+        }
+      };
+    });
+  };
+
+  const toggleDayMuscleChip = (dayNum, muscleLabel) => {
+    setErrorMsg('');
+    const current = Array.isArray(formData.dayPlans?.[dayNum]) ? formData.dayPlans[dayNum] : [];
+    const updated = current.includes(muscleLabel)
+      ? current.filter(m => m !== muscleLabel)
+      : [...current, muscleLabel];
+    const joinedText = updated.join(', ');
+    setDayMuscleInputs(prev => ({ ...prev, [dayNum]: joinedText }));
+    setFormData(prev => {
+      const currentDays = Array.isArray(prev.workoutDays) && prev.workoutDays.length > 0
+        ? [...prev.workoutDays]
+        : Array.from({ length: prev.daysPerWeek }, (_, i) => i + 1);
+      const nextDays = updated.length > 0 && !currentDays.includes(dayNum) && currentDays.length < 6
+        ? [...currentDays, dayNum].sort((a, b) => a - b)
+        : currentDays;
+      return {
+        ...prev,
+        workoutDays: nextDays,
+        daysPerWeek: nextDays.length,
+        dayPlans: {
+          ...(prev.dayPlans || {}),
+          [dayNum]: updated
+        }
       };
     });
   };
@@ -1314,43 +1523,168 @@ export default function FitnessOnboarding() {
               </select>
             </div>
 
-            {/* Interactive 7-Day Visual Calendar Strip */}
-            <div className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/80 shadow-sm space-y-3.5">
-              <div className="flex items-center justify-between">
+            {/* Interactive Monday-Sunday Schedule & Custom Per-Day Muscle Planner */}
+            <div className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/80 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">Weekly Calendar Pattern</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Tap any day to toggle Gym 🏋️ or Rest 🛌</p>
+                  <h4 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">
+                    Weekly Day & Muscle Planner (Mon – Sat)
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Pick your workout days (up to 6 days Mon–Sat) & type/select muscles for each day (e.g. <strong>chest, triceps</strong> → 4 + 4 workouts).
+                  </p>
                 </div>
-                <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-                  {formData.daysPerWeek} Gym • {7 - formData.daysPerWeek} Rest
+                <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20 shrink-0 w-fit">
+                  {formData.daysPerWeek} Workout • {7 - formData.daysPerWeek} Rest
                 </span>
               </div>
 
-              {/* 7-Day Pill Strip */}
+              {/* Quick Schedule Presets */}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: 'Mon–Sat (6 Days)', days: [1, 2, 3, 4, 5, 6] },
+                  { label: 'Mon–Fri (5 Days)', days: [1, 2, 3, 4, 5] },
+                  { label: '4 Days', days: [1, 2, 4, 5] },
+                  { label: '3 Days (Mon/Wed/Fri)', days: [1, 3, 5] }
+                ].map(preset => {
+                  const activeList = Array.isArray(formData.workoutDays) && formData.workoutDays.length > 0
+                    ? formData.workoutDays
+                    : Array.from({ length: formData.daysPerWeek }, (_, i) => i + 1);
+                  const isMatch = activeList.length === preset.days.length && preset.days.every(d => activeList.includes(d));
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyWeekdayPreset(preset.days)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                        isMatch
+                          ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 7-Day Mon–Sun Toggle Strip */}
               <div className="grid grid-cols-7 gap-1.5 pt-1">
                 {[1, 2, 3, 4, 5, 6, 7].map(d => {
                   const activeList = Array.isArray(formData.workoutDays) && formData.workoutDays.length > 0
                     ? formData.workoutDays
                     : Array.from({ length: formData.daysPerWeek }, (_, i) => i + 1);
                   const isGym = activeList.includes(d);
+                  const shortDay = WEEKDAY_SHORT[d - 1];
 
                   return (
                     <button
                       key={d}
                       type="button"
                       onClick={() => toggleDayPill(d)}
-                      title={`Day ${d}: Click to set as ${isGym ? 'Rest' : 'Gym'}`}
-                      className={`py-3 px-1 rounded-xl flex flex-col items-center justify-center text-center border-2 transition-all cursor-pointer active:scale-95 ${
+                      title={`${WEEKDAY_NAMES[d - 1]}: Click to set as ${isGym ? 'Rest' : 'Workout'}`}
+                      className={`py-2.5 px-1 rounded-xl flex flex-col items-center justify-center text-center border-2 transition-all cursor-pointer active:scale-95 ${
                         isGym
                           ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-black shadow-sm ring-1 ring-emerald-500/30'
                           : 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 hover:border-slate-300'
                       }`}
                     >
-                      <span className="text-[10px] font-bold opacity-75">D{d}</span>
-                      <span className="text-[11px] font-black uppercase mt-0.5">
+                      <span className="text-[10px] font-bold uppercase">{shortDay}</span>
+                      <span className="text-[10px] font-black uppercase mt-0.5">
                         {isGym ? 'Gym' : 'Rest'}
                       </span>
                     </button>
+                  );
+                })}
+              </div>
+
+              {/* Per-Day Custom Muscle Input Rows (Monday to Saturday + Sunday if selected) */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                {[1, 2, 3, 4, 5, 6, 7].map(d => {
+                  const activeList = Array.isArray(formData.workoutDays) && formData.workoutDays.length > 0
+                    ? formData.workoutDays
+                    : Array.from({ length: formData.daysPerWeek }, (_, i) => i + 1);
+                  const isGym = activeList.includes(d);
+                  if (!isGym && d === 7) return null; // Keep Sunday hidden when Rest unless toggled active
+
+                  const dayLabel = WEEKDAY_NAMES[d - 1];
+                  const selectedMuscles = Array.isArray(formData.dayPlans?.[d]) ? formData.dayPlans[d] : [];
+                  const inputVal = dayMuscleInputs[d] !== undefined
+                    ? dayMuscleInputs[d]
+                    : selectedMuscles.join(', ');
+                  const perCount = selectedMuscles.length <= 2 ? 4 : 3;
+
+                  return (
+                    <div
+                      key={d}
+                      className={`p-3 rounded-2xl border transition-all ${
+                        isGym
+                          ? 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80'
+                          : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200/50 dark:border-slate-800/50 opacity-75'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <div className="flex items-center justify-between sm:justify-start gap-2 sm:w-32 shrink-0">
+                          <span className={`text-xs font-black ${isGym ? 'text-slate-900 dark:text-white' : 'text-slate-400'}`}>
+                            {dayLabel}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleDayPill(d)}
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-full border cursor-pointer transition-colors ${
+                              isGym
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {isGym ? 'Workout' : 'Rest'}
+                          </button>
+                        </div>
+
+                        {isGym ? (
+                          <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                            <input
+                              type="text"
+                              value={inputVal}
+                              onChange={(e) => handleDayMuscleInput(d, e.target.value)}
+                              placeholder={`Type muscles for ${dayLabel} (e.g. chest, triceps)`}
+                              className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 transition-colors"
+                            />
+                            {selectedMuscles.length > 0 && (
+                              <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-lg whitespace-nowrap shrink-0">
+                                {selectedMuscles.map(m => `${m} (${perCount})`).join(' + ')} = {selectedMuscles.length * perCount} Workouts
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs font-semibold text-slate-400 italic">
+                            Rest &amp; Recovery Day (tap Workout to enable)
+                          </span>
+                        )}
+                      </div>
+
+                      {isGym && (
+                        <div className="flex flex-wrap gap-1.5 mt-2.5 sm:pl-[8.5rem]">
+                          {CUSTOM_DAY_MUSCLES.map(m => {
+                            const isPicked = selectedMuscles.includes(m);
+                            return (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => toggleDayMuscleChip(d, m)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition-all cursor-pointer ${
+                                  isPicked
+                                    ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50'
+                                }`}
+                              >
+                                {isPicked ? '✓ ' : '+ '}{m}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
