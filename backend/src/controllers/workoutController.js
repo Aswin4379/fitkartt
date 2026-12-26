@@ -308,6 +308,89 @@ const TARGET_MUSCLE_MAP = {
   'calves': ['Legs']
 };
 
+function getAllowedEquipmentSet(equipmentInput) {
+  const selections = Array.isArray(equipmentInput)
+    ? equipmentInput.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
+    : (equipmentInput ? [String(equipmentInput).trim().toLowerCase()] : []);
+
+  if (selections.length === 0) return null;
+  if (selections.some(s => s === 'full gym' || s === 'full_gym' || s === 'gym' || s === 'all')) {
+    return null;
+  }
+
+  const allowed = new Set();
+  for (const sel of selections) {
+    if (sel === 'home' || sel === 'home gym' || sel === 'home gym setup') {
+      allowed.add('bodyweight');
+      allowed.add('dumbbells');
+      allowed.add('resistance band');
+      allowed.add('ab wheel');
+      allowed.add('ez-bar');
+    } else if (sel === 'bodyweight' || sel === 'bodyweight only' || sel === 'none') {
+      allowed.add('bodyweight');
+    } else if (sel === 'dumbbells' || sel === 'dumbbell') {
+      allowed.add('dumbbells');
+      allowed.add('bodyweight');
+    } else if (sel === 'barbell' || sel === 'barbell & plates') {
+      allowed.add('barbell');
+      allowed.add('ez-bar');
+      allowed.add('bodyweight');
+    } else if (sel === 'machines' || sel === 'gym machines' || sel === 'machine' || sel === 'cable machine') {
+      allowed.add('machine');
+      allowed.add('cable machine');
+      allowed.add('bodyweight');
+    } else if (sel === 'resistance bands' || sel === 'resistance band') {
+      allowed.add('resistance band');
+      allowed.add('bodyweight');
+    } else {
+      allowed.add(sel);
+    }
+  }
+  return allowed.size > 0 ? allowed : null;
+}
+
+function filterExercisesByEquipment(exercises = [], equipmentInput) {
+  const allowedSet = getAllowedEquipmentSet(equipmentInput);
+  if (!allowedSet) return exercises;
+  const filtered = exercises.filter(ex => {
+    const eq = String(ex?.equipment || 'Bodyweight').trim().toLowerCase();
+    return allowedSet.has(eq);
+  });
+  if (filtered.length > 0) return filtered;
+  const bwFallback = exercises.filter(ex => String(ex?.equipment || '').trim().toLowerCase() === 'bodyweight');
+  return bwFallback.length > 0 ? bwFallback : exercises;
+}
+
+function doesExerciseMatchTarget(ex, targetName) {
+  const raw = String(targetName || '').trim().toLowerCase();
+  if (!raw) return false;
+
+  const aliases = [raw];
+  if (raw === 'chest') aliases.push('push-up', 'push-ups', 'pectoral', 'pec');
+  else if (raw === 'back') aliases.push('pull-up', 'pull-ups', 'lat', 'row', 'rhomboid');
+  else if (raw === 'legs' || raw === 'lower body') aliases.push('quad', 'hamstring', 'glute', 'calf', 'calves', 'squat', 'lunge', 'step-up', 'leg');
+  else if (raw === 'arms') aliases.push('bicep', 'tricep', 'forearm');
+  else if (raw === 'shoulders') aliases.push('delt', 'shoulder', 'raise', 'pike');
+  else if (raw === 'abs & core' || raw === 'core' || raw === 'abs') aliases.push('abs', 'core', 'plank', 'crunch', 'oblique');
+
+  const haystackParts = [
+    ex?.target || '',
+    ex?.secondary || '',
+    ...(Array.isArray(ex?.categories) ? ex.categories : [])
+  ].map(s => String(s).toLowerCase());
+
+  if (haystackParts.some(h => aliases.some(a => h.includes(a)))) return true;
+
+  // Name-level matching for leg bodyweight movements (e.g. Walking Lunges, Squat Jumps)
+  if (raw === 'legs' || raw === 'lower body') {
+    const n = String(ex?.name || '').toLowerCase();
+    if (['squat', 'lunge', 'calf', 'glute', 'hamstring', 'quad', 'step-up', 'deadlift'].some(k => n.includes(k))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildStructuredWeeklySchedule({
   daysPerWeek = 4,
   split = 'Full Body',
@@ -321,6 +404,7 @@ function buildStructuredWeeklySchedule({
   allDbExercises = []
 }) {
   const numDays = Math.min(6, Math.max(2, Number(daysPerWeek) || 4));
+  const allowedPool = filterExercisesByEquipment(allDbExercises, equipment);
 
   const cleanTargetAreas = (Array.isArray(targetAreas) ? targetAreas : []).filter(t => t && t !== 'fullbody');
   const userPriorityMuscles = Array.from(new Set(cleanTargetAreas.flatMap(id => TARGET_MUSCLE_MAP[id] || [])));
@@ -438,14 +522,18 @@ function buildStructuredWeeklySchedule({
       const numExercises = duration >= 60 ? 6 : (duration >= 45 ? 5 : 4);
       const usedExerciseNames = new Set();
 
-      // 1. Warm-up
-      const warmupEx = allDbExercises.find(ex => ex.target === 'Warm-ups' || ex.type === 'warm-up') || {
-        name: 'Dynamic Joint Mobility & Warm-up',
-        target: 'Warm-ups',
-        equipment: 'Bodyweight'
-      };
+      // 1. Warm-up (strictly from allowedPool)
+      const warmupCandidates = allowedPool.filter(ex => ex.target === 'Warm-ups' || ex.type === 'warm-up');
+      const warmupEx = warmupCandidates.length > 0
+        ? warmupCandidates[(day - 1) % warmupCandidates.length]
+        : {
+            name: 'Dynamic Joint Mobility & Warm-up',
+            target: 'Warm-ups',
+            equipment: 'Bodyweight'
+          };
       usedExerciseNames.add(warmupEx.name);
       dayExercises.push({
+        exerciseId: warmupEx.id || '',
         name: warmupEx.name,
         type: 'warm-up',
         sets: 2,
@@ -458,41 +546,44 @@ function buildStructuredWeeklySchedule({
         reason: 'Prepares joints, elevates heart rate, and prevents injury',
         isPriority: false,
         gifUrl: warmupEx.gifUrl || '',
+        imageUrl: warmupEx.imageUrl || '',
+        image2Url: warmupEx.image2Url || '',
         videoUrl: warmupEx.videoUrl || '',
         instructions: warmupEx.instructions || ['Perform smooth rotational movements to lubricate joints.'],
         formTips: warmupEx.formTips || 'Breathe steadily without holding your breath.',
         commonMistakes: warmupEx.commonMistakes || 'Rushing through warm-up sets.'
       });
 
-      // 2. Inject Dedicated Priority Exercises
+      // 2. Inject Dedicated Priority Exercises (strictly from allowedPool)
       const injectedPriorityExercises = [];
       for (const pm of priorityToInject.slice(0, 2)) {
-        const priorityMatches = allDbExercises.filter(ex => 
+        const priorityMatches = allowedPool.filter(ex => 
           !usedExerciseNames.has(ex.name) &&
           ex.target !== 'Warm-ups' &&
-          (
-            (ex.target && ex.target.toLowerCase().includes(pm.toLowerCase())) ||
-            (ex.categories && ex.categories.some(c => c.toLowerCase().includes(pm.toLowerCase())))
-          )
+          doesExerciseMatchTarget(ex, pm)
         );
 
         if (priorityMatches.length > 0) {
           const pickedEx = priorityMatches[(day * 3 + injectedPriorityExercises.length) % priorityMatches.length];
           usedExerciseNames.add(pickedEx.name);
+          const isBw = String(pickedEx.equipment || '').toLowerCase() === 'bodyweight';
           injectedPriorityExercises.push({
+            exerciseId: pickedEx.id || '',
             name: pickedEx.name,
             type: 'main',
             sets: goalConfig.sets + 1, // Bonus volume set for priority focus!
             reps: goalConfig.reps,
-            recommendedWeight: pickedEx.defaultWeight || goalConfig.weight,
+            recommendedWeight: isBw ? 'Bodyweight' : (pickedEx.defaultWeight || goalConfig.weight),
             restTime: goalConfig.rest,
             targetMuscles: [pm, ...(pickedEx.secondary ? [pickedEx.secondary] : [])],
             difficulty: level || pickedEx.level || 'Intermediate',
-            equipment: pickedEx.equipment || 'Gym',
+            equipment: pickedEx.equipment || 'Bodyweight',
             reason: `🎯 Priority Target: Dedicated sets for your chosen ${pm} development`,
             isPriority: true,
             priorityMuscle: pm,
             gifUrl: pickedEx.gifUrl || '',
+            imageUrl: pickedEx.imageUrl || '',
+            image2Url: pickedEx.image2Url || '',
             videoUrl: pickedEx.videoUrl || '',
             instructions: pickedEx.instructions || ['Maintain strict mind-muscle contraction.'],
             secondary: pickedEx.secondary || '',
@@ -502,38 +593,43 @@ function buildStructuredWeeklySchedule({
         }
       }
 
-      // 3. Core Compound Movements for this split
-      const matchingPool = allDbExercises.filter(ex => {
-        return !usedExerciseNames.has(ex.name) &&
-          ex.target !== 'Warm-ups' &&
-          dayConfig.target.some(t => 
-            (ex.target && ex.target.toLowerCase().includes(t.toLowerCase())) ||
-            (ex.categories && ex.categories.some(c => c.toLowerCase().includes(t.toLowerCase())))
-          );
-      });
-      const poolToUse = matchingPool.length >= 2 ? matchingPool : allDbExercises.filter(e => !usedExerciseNames.has(e.name));
+      // 3. Core Compound Movements for this split (strictly from allowedPool)
+      const matchingPool = allowedPool.filter(ex =>
+        !usedExerciseNames.has(ex.name) &&
+        ex.target !== 'Warm-ups' &&
+        dayConfig.target.some(t => doesExerciseMatchTarget(ex, t))
+      );
+      const nonWarmupAllowed = allowedPool.filter(e => !usedExerciseNames.has(e.name) && e.target !== 'Warm-ups');
+      const poolToUse = matchingPool.length >= 2 ? matchingPool : (nonWarmupAllowed.length > 0 ? nonWarmupAllowed : allowedPool);
 
       const numCompoundsNeeded = Math.max(1, numExercises - 2 - injectedPriorityExercises.length);
       for (let c = 0; c < numCompoundsNeeded; c++) {
-        const sourceEx = poolToUse[(activeIdx * 2 + c) % poolToUse.length] || {
-          name: 'Compound Movement',
-          target: dayConfig.target[0] || 'Full Body'
+        const availablePool = poolToUse.filter(ex => !usedExerciseNames.has(ex.name));
+        const pickFrom = availablePool.length > 0 ? availablePool : poolToUse;
+        const sourceEx = pickFrom[(activeIdx * 2 + c) % pickFrom.length] || {
+          name: 'Bodyweight Push-ups',
+          target: dayConfig.target[0] || 'Full Body',
+          equipment: 'Bodyweight'
         };
         usedExerciseNames.add(sourceEx.name);
+        const isBw = String(sourceEx.equipment || '').toLowerCase() === 'bodyweight';
 
         dayExercises.push({
+          exerciseId: sourceEx.id || '',
           name: sourceEx.name,
           type: 'main',
           sets: goalConfig.sets,
           reps: goalConfig.reps,
-          recommendedWeight: sourceEx.defaultWeight || goalConfig.weight,
+          recommendedWeight: isBw ? 'Bodyweight' : (sourceEx.defaultWeight || goalConfig.weight),
           restTime: goalConfig.rest,
           targetMuscles: sourceEx.target ? [sourceEx.target] : dayConfig.target,
           difficulty: level || sourceEx.level || 'Intermediate',
-          equipment: sourceEx.equipment || 'Gym',
+          equipment: sourceEx.equipment || 'Bodyweight',
           reason: `Core compound movement targeting ${sourceEx.target || dayConfig.target[0]} for ${goal}`,
           isPriority: false,
           gifUrl: sourceEx.gifUrl || '',
+          imageUrl: sourceEx.imageUrl || '',
+          image2Url: sourceEx.image2Url || '',
           videoUrl: sourceEx.videoUrl || '',
           instructions: sourceEx.instructions || ['Maintain tight core and neutral spine.'],
           secondary: sourceEx.secondary || '',
@@ -545,13 +641,21 @@ function buildStructuredWeeklySchedule({
       // Append priority exercises
       dayExercises.push(...injectedPriorityExercises);
 
-      // 4. Cooldown
-      const cooldownEx = allDbExercises.find(ex => ex.name && (ex.name.toLowerCase().includes('stretch') || ex.name.toLowerCase().includes('plank'))) || {
-        name: 'Cool-Down Mobility & Stretching',
-        target: 'Recovery',
-        equipment: 'Bodyweight'
-      };
+      // 4. Cooldown (strictly from allowedPool / Bodyweight mobility)
+      const cooldownCandidates = allowedPool.filter(ex =>
+        ex.name &&
+        !usedExerciseNames.has(ex.name) &&
+        (
+          ex.name.toLowerCase().includes('stretch') ||
+          ex.name.toLowerCase().includes('plank') ||
+          ex.name.toLowerCase().includes('cobra') ||
+          ex.name.toLowerCase().includes('bridge') ||
+          ex.target === 'Warm-ups'
+        )
+      );
+      const cooldownEx = cooldownCandidates[day % Math.max(1, cooldownCandidates.length)] || warmupEx;
       dayExercises.push({
+        exerciseId: cooldownEx.id || '',
         name: cooldownEx.name,
         type: 'cooldown',
         sets: 2,
@@ -560,14 +664,16 @@ function buildStructuredWeeklySchedule({
         restTime: 30,
         targetMuscles: ['Recovery', 'Full Body'],
         difficulty: level,
-        equipment: 'Bodyweight',
+        equipment: cooldownEx.equipment || 'Bodyweight',
         reason: 'Aids metabolic recovery, reduces post-workout soreness, and elongates muscle fibers',
         isPriority: false,
         gifUrl: cooldownEx.gifUrl || '',
+        imageUrl: cooldownEx.imageUrl || '',
+        image2Url: cooldownEx.image2Url || '',
         videoUrl: cooldownEx.videoUrl || '',
-        instructions: ['Breathe deeply and gently relax into each stretch position.'],
-        formTips: 'Never bounce aggressively in deep stretches.',
-        commonMistakes: 'Skipping cooldown stretches.'
+        instructions: cooldownEx.instructions || ['Breathe deeply and gently relax into each stretch position.'],
+        formTips: cooldownEx.formTips || 'Never bounce aggressively in deep stretches.',
+        commonMistakes: cooldownEx.commonMistakes || 'Skipping cooldown stretches.'
       });
 
       sevenDaySchedule.push({
@@ -605,8 +711,13 @@ export const generateAIPlan = async (req, res) => {
 
     const restDaysList = [1, 2, 3, 4, 5, 6, 7].filter(d => !activeDaysList.includes(d));
 
-    // Load available DB exercises for mapping
+    // Load available DB exercises for mapping and strictly filter by user's selected equipment
     const allDbExercises = await import('../models/Exercise.js').then(m => m.default.find({}).lean());
+    const allowedPool = filterExercisesByEquipment(allDbExercises, equipment);
+    const allowedCatalogSummary = allowedPool
+      .slice(0, 90)
+      .map(e => `${e.name} [${e.target}, ${e.equipment}]`)
+      .join('; ');
 
     let sevenDaySchedule = null;
 
@@ -621,14 +732,18 @@ Days per week: ${numDaysPerWeek} days/week.
 Session duration: ${duration || 45} mins.
 Target muscles: ${targetAreas?.join(', ') || 'Full Body'}.
 
+ALLOWED EXERCISE CATALOG (YOU MUST ONLY PICK EXERCISES FROM THIS LIST MATCHING THE USER'S EQUIPMENT):
+${allowedCatalogSummary}
+
 MANDATORY RULES:
 1. The "schedule" array MUST contain EXACTLY 7 items, numbered day 1 to day 7.
 2. Active workout days: Day ${activeDaysList.join(', Day ')} are WORKOUT days (${activeDaysList.length} workout days).
 3. Rest days: Day ${restDaysList.join(', Day ')} are REST days (${restDaysList.length} rest days).
 4. On REST days, "focus" must be "Rest & Active Recovery", "estimatedDuration" must be 0, and "exercises" array must be completely empty [].
 5. On ACTIVE days, include 5-6 exercises tailored to "${split}" and "${goal}".
-6. USER PRIORITY MUSCLES: The user explicitly selected [${targetAreas?.join(', ') || 'Full Body'}]. You MUST include at least 1-2 dedicated exercises specifically targeting these chosen muscles on their respective workout days, highlight them in the day focus title (e.g. including "(Priority Focus)"), and set "reason" with "🎯 Priority Target: ...".
-7. Output ONLY raw JSON matching:
+6. STRICT EQUIPMENT RULE: The user selected [${equipment?.join(', ') || 'Full Gym'}]. Every exercise "name" and "equipment" MUST come ONLY from the ALLOWED EXERCISE CATALOG above. Do NOT include gym machines, cables, or barbells if the user chose Home or Bodyweight.
+7. USER PRIORITY MUSCLES: The user explicitly selected [${targetAreas?.join(', ') || 'Full Body'}]. You MUST include at least 1-2 dedicated exercises specifically targeting these chosen muscles on their respective workout days, highlight them in the day focus title (e.g. including "(Priority Focus)"), and set "reason" with "🎯 Priority Target: ...".
+8. Output ONLY raw JSON matching:
 {
   "schedule": [
     {
@@ -637,15 +752,15 @@ MANDATORY RULES:
       "estimatedDuration": ${duration || 45},
       "exercises": [
         {
-          "name": "Barbell Bench Press",
+          "name": "Exact Exercise Name From Allowed Catalog",
           "type": "main",
           "sets": 4,
           "reps": "5-8",
-          "recommendedWeight": "60kg",
+          "recommendedWeight": "Bodyweight",
           "restTime": 90,
           "targetMuscles": ["Chest", "Triceps"],
           "difficulty": "Intermediate",
-          "equipment": "Barbell",
+          "equipment": "Bodyweight",
           "reason": "Compound mass & strength builder"
         }
       ]
@@ -729,29 +844,63 @@ MANDATORY RULES:
 
     let scheduleData = expandedSchedule;
     
-    // Helper to find closest DB exercise
-    const findMatchingExercise = (aiName) => {
-      const nameClean = (aiName || '').toLowerCase().trim();
+    // Helper to resolve every exercise strictly from allowedPool (equipment-matched & video-verified)
+    const findMatchingAllowedExercise = (aiEx, fallbackIdx = 0, usedNames = new Set()) => {
+      const aiName = typeof aiEx === 'string' ? aiEx : (aiEx?.name || '');
+      const aiType = typeof aiEx === 'object' ? (aiEx?.type || 'main') : 'main';
+      const aiTargets = Array.isArray(aiEx?.targetMuscles) ? aiEx.targetMuscles : [];
+      const nameClean = aiName.toLowerCase().trim();
       const nameNorm = nameClean.replace(/[^a-z0-9 ]/g, '');
-      
-      // 1. Exact match
-      let match = allDbExercises.find(ex => (ex.name || '').toLowerCase().trim() === nameClean);
-      if (match) return match;
 
-      // 2. Normalized match (without special characters or extra spacing)
-      match = allDbExercises.find(ex => (ex.name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '') === nameNorm);
-      if (match) return match;
+      // 1. Exact match in allowedPool
+      let match = allowedPool.find(ex => (ex.name || '').toLowerCase().trim() === nameClean);
+      if (match && !usedNames.has(match.name)) return match;
 
-      // 3. Exact containment (only if DB name is contained in AI name, avoiding false positives)
-      match = allDbExercises.find(ex => {
+      // 2. Normalized match in allowedPool
+      match = allowedPool.find(ex => (ex.name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '') === nameNorm);
+      if (match && !usedNames.has(match.name)) return match;
+
+      // 3. Containment match in allowedPool (preferring unused)
+      match = allowedPool.find(ex => {
+        if (usedNames.has(ex.name)) return false;
         const dbNorm = (ex.name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '');
-        return nameNorm.includes(dbNorm) || dbNorm.includes(nameNorm);
+        return dbNorm && nameNorm && (nameNorm.includes(dbNorm) || dbNorm.includes(nameNorm));
       });
       if (match) return match;
 
-      return {
-        name: aiName,
+      // 4. Equipment-safe muscle replacement if AI picked a disallowed gym/machine exercise or unknown name
+      if (aiType === 'warm-up') {
+        const warmups = allowedPool.filter(ex => (ex.target === 'Warm-ups' || ex.type === 'warm-up') && !usedNames.has(ex.name));
+        if (warmups.length > 0) return warmups[fallbackIdx % warmups.length];
+      }
+
+      if (aiType === 'cooldown') {
+        const cooldowns = allowedPool.filter(ex =>
+          !usedNames.has(ex.name) &&
+          ex.name &&
+          (ex.name.toLowerCase().includes('stretch') || ex.name.toLowerCase().includes('plank') || ex.name.toLowerCase().includes('cobra') || ex.target === 'Warm-ups')
+        );
+        if (cooldowns.length > 0) return cooldowns[fallbackIdx % cooldowns.length];
+      }
+
+      for (const tgt of aiTargets) {
+        const targetMatches = allowedPool.filter(ex =>
+          !usedNames.has(ex.name) &&
+          ex.target !== 'Warm-ups' &&
+          doesExerciseMatchTarget(ex, tgt)
+        );
+        if (targetMatches.length > 0) {
+          return targetMatches[fallbackIdx % targetMatches.length];
+        }
+      }
+
+      const remainingAllowed = allowedPool.filter(ex => !usedNames.has(ex.name) && ex.target !== 'Warm-ups');
+      const finalPool = remainingAllowed.length > 0 ? remainingAllowed : allowedPool;
+      return finalPool[fallbackIdx % Math.max(1, finalPool.length)] || {
+        name: aiName || 'Bodyweight Exercise',
         gifUrl: '',
+        imageUrl: '',
+        image2Url: '',
         videoUrl: '',
         level: 'Beginner',
         equipment: 'Bodyweight',
@@ -769,33 +918,43 @@ MANDATORY RULES:
       duration,
       split,
       planGeneratedAt: new Date(),
-      schedule: scheduleData.map((s, index) => ({
-        day: s.day || (index + 1),
-        focus: s.focus || 'Workout',
-        estimatedDuration: s.estimatedDuration || duration || 45,
-        exercises: Array.isArray(s.exercises) ? s.exercises.map(e => {
-          const dbMatch = findMatchingExercise(e.name || 'Exercise');
-          return {
-            name: e.name || 'Exercise', 
-            type: e.type || 'main',
-            sets: e.sets || 3, 
-            reps: e.reps || 10,
-            recommendedWeight: e.recommendedWeight || 'Bodyweight',
-            restTime: e.restTime || 60,
-            targetMuscles: Array.isArray(e.targetMuscles) ? e.targetMuscles : (dbMatch?.target ? [dbMatch.target] : []),
-            difficulty: e.difficulty || dbMatch?.level || 'Intermediate',
-            equipment: e.equipment || dbMatch?.equipment || 'None',
-            reason: e.reason || '',
-            gifUrl: dbMatch?.gifUrl || '',
-            videoUrl: dbMatch?.videoUrl || '',
-            instructions: dbMatch?.instructions || [],
-            secondary: dbMatch?.secondary || '',
-            formTips: dbMatch?.formTips || '',
-            commonMistakes: dbMatch?.commonMistakes || ''
-          };
-        }) : [],
-        isCompleted: false
-      }))
+      schedule: scheduleData.map((s, index) => {
+        const dayUsedNames = new Set();
+        return {
+          day: s.day || (index + 1),
+          focus: s.focus || 'Workout',
+          estimatedDuration: s.estimatedDuration || duration || 45,
+          exercises: Array.isArray(s.exercises) ? s.exercises.map((e, exIdx) => {
+            const dbMatch = findMatchingAllowedExercise(e, index * 7 + exIdx, dayUsedNames);
+            if (dbMatch?.name) dayUsedNames.add(dbMatch.name);
+            const isBw = String(dbMatch?.equipment || '').toLowerCase() === 'bodyweight';
+            return {
+              exerciseId: dbMatch?.id || e.exerciseId || '',
+              name: dbMatch?.name || e.name || 'Exercise',
+              type: e.type || 'main',
+              sets: e.sets || 3,
+              reps: e.reps || 10,
+              recommendedWeight: isBw ? 'Bodyweight' : (e.recommendedWeight || dbMatch?.defaultWeight || 'Bodyweight'),
+              restTime: e.restTime || 60,
+              targetMuscles: dbMatch?.target ? [dbMatch.target, ...(dbMatch.secondary ? [dbMatch.secondary] : [])] : (Array.isArray(e.targetMuscles) ? e.targetMuscles : []),
+              difficulty: e.difficulty || dbMatch?.level || 'Intermediate',
+              equipment: dbMatch?.equipment || 'Bodyweight',
+              reason: e.reason || '',
+              isPriority: Boolean(e.isPriority),
+              priorityMuscle: e.priorityMuscle || '',
+              gifUrl: dbMatch?.gifUrl || e.gifUrl || '',
+              imageUrl: dbMatch?.imageUrl || e.imageUrl || '',
+              image2Url: dbMatch?.image2Url || e.image2Url || '',
+              videoUrl: dbMatch?.videoUrl || e.videoUrl || '',
+              instructions: (dbMatch?.instructions && dbMatch.instructions.length > 0) ? dbMatch.instructions : (e.instructions || []),
+              secondary: dbMatch?.secondary || e.secondary || '',
+              formTips: dbMatch?.formTips || e.formTips || '',
+              commonMistakes: dbMatch?.commonMistakes || e.commonMistakes || ''
+            };
+          }) : [],
+          isCompleted: false
+        };
+      })
     };
 
     

@@ -5,6 +5,7 @@ import { exerciseLibrary } from '../data/workouts.js';
 
 import { useWorkout } from '../context/WorkoutContext.jsx';
 import ActiveWorkoutMuscleView from './ActiveWorkoutMuscleView.jsx';
+import ExerciseVideoPlayer from '../components/ExerciseVideoPlayer.jsx';
 
 export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
   const navigate = useNavigate();
@@ -317,18 +318,26 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
     'childs pose': 'https://www.youtube.com/embed/eqVMAPM00DM'
   };
 
-  const getVideoUrl = (ex) => {
-    if (!ex) return '';
+  const resolveExerciseMedia = (ex) => {
+    if (!ex) return { videoUrl: '', imageUrl: '', image2Url: '', gifUrl: '', target: '' };
     const cleanName = (ex.name || '').toLowerCase().trim();
-    if (VERIFIED_EXERCISE_VIDEOS[cleanName]) {
-      return VERIFIED_EXERCISE_VIDEOS[cleanName];
-    }
-    const dbMatch = exerciseLibrary.find(e => (e.name || '').toLowerCase().trim() === cleanName);
-    if (dbMatch && dbMatch.videoUrl) {
-      return dbMatch.videoUrl;
-    }
-    return ex.videoUrl || '';
+    const normName = cleanName.replace(/[^a-z0-9 ]/g, '');
+    const dbMatch = exerciseLibrary.find(e =>
+      (ex.id && e.id === ex.id) ||
+      (e.name || '').toLowerCase().trim() === cleanName ||
+      (e.name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '') === normName
+    );
+    const verifiedFallback = VERIFIED_EXERCISE_VIDEOS[cleanName] || VERIFIED_EXERCISE_VIDEOS[normName] || '';
+    return {
+      videoUrl: ex.videoUrl || dbMatch?.videoUrl || verifiedFallback,
+      imageUrl: ex.imageUrl || dbMatch?.imageUrl || '',
+      image2Url: ex.image2Url || dbMatch?.image2Url || '',
+      gifUrl: ex.gifUrl || dbMatch?.gifUrl || '',
+      target: (Array.isArray(ex.targetMuscles) && ex.targetMuscles[0]) || dbMatch?.target || ''
+    };
   };
+
+  const getVideoUrl = (ex) => resolveExerciseMedia(ex).videoUrl;
 
   const getEmbedUrl = (rawUrl) => {
     if (!rawUrl) return null;
@@ -413,17 +422,17 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
         
         {/* Left Col: Media & Muscles */}
         <div className="md:w-5/12 flex flex-col gap-6">
-          {/* Exact Exercise Video Demonstration */}
+          {/* Exact Exercise Video Demonstration & Form Guide */}
           {(() => {
-            const rawVidUrl = getVideoUrl(currentExercise);
-            const currentEmbedUrl = getEmbedUrl(rawVidUrl);
+            const media = resolveExerciseMedia(currentExercise);
+            const currentEmbedUrl = getEmbedUrl(media.videoUrl);
             const currentWatchUrl = getWatchUrl(currentExercise, currentEmbedUrl);
 
             return (
               <div className="bg-fit-surface border border-fit-border rounded-3xl p-5 flex flex-col gap-4 shadow-card">
                 <div className="flex items-center justify-between">
                   <h3 className="text-fit-muted font-bold text-xs uppercase tracking-widest flex items-center gap-2">
-                    <Play size={14} className="text-fit-primary" /> Video Demonstration
+                    <Play size={14} className="text-fit-primary" /> Video & Motion Guide
                   </h3>
                   <a 
                     href={currentWatchUrl}
@@ -434,34 +443,15 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
                     Watch on YouTube <ExternalLink size={12} />
                   </a>
                 </div>
-                
-                <div className="w-full aspect-video rounded-2xl overflow-hidden relative bg-black/90 border border-fit-border flex items-center justify-center">
-                  {currentEmbedUrl ? (
-                    <iframe
-                      key={currentEmbedUrl}
-                      src={currentEmbedUrl}
-                      title={`${currentExercise.name} Video Demonstration`}
-                      className="w-full h-full border-0 rounded-2xl"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center p-6 text-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-fit-surface2 flex items-center justify-center text-fit-muted">
-                        <Play size={24} className="opacity-40" />
-                      </div>
-                      <p className="text-fit-muted text-sm font-medium">Video demonstration unavailable</p>
-                      <a
-                        href={currentWatchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-lg shadow-red-600/20"
-                      >
-                        <Play size={14} fill="currentColor" /> Watch on YouTube
-                      </a>
-                    </div>
-                  )}
-                </div>
+
+                <ExerciseVideoPlayer
+                  videoUrl={media.videoUrl}
+                  imageUrl={media.imageUrl}
+                  image2Url={media.image2Url}
+                  gifUrl={media.gifUrl}
+                  name={currentExercise.name}
+                  target={media.target}
+                />
 
                 <div className="flex items-center justify-between px-1 text-xs">
                   <span className="text-fit-muted">

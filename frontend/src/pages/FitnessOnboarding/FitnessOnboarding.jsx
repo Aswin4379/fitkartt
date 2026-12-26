@@ -44,6 +44,88 @@ export const TARGET_MUSCLE_MAP = {
   'calves': ['Legs']
 };
 
+function getAllowedEquipmentSet(equipmentInput) {
+  const selections = Array.isArray(equipmentInput)
+    ? equipmentInput.map(e => String(e || '').trim().toLowerCase()).filter(Boolean)
+    : (equipmentInput ? [String(equipmentInput).trim().toLowerCase()] : []);
+
+  if (selections.length === 0) return null;
+  if (selections.some(s => s === 'full gym' || s === 'full_gym' || s === 'gym' || s === 'all')) {
+    return null;
+  }
+
+  const allowed = new Set();
+  for (const sel of selections) {
+    if (sel === 'home' || sel === 'home gym' || sel === 'home gym setup') {
+      allowed.add('bodyweight');
+      allowed.add('dumbbells');
+      allowed.add('resistance band');
+      allowed.add('ab wheel');
+      allowed.add('ez-bar');
+    } else if (sel === 'bodyweight' || sel === 'bodyweight only' || sel === 'none') {
+      allowed.add('bodyweight');
+    } else if (sel === 'dumbbells' || sel === 'dumbbell') {
+      allowed.add('dumbbells');
+      allowed.add('bodyweight');
+    } else if (sel === 'barbell' || sel === 'barbell & plates') {
+      allowed.add('barbell');
+      allowed.add('ez-bar');
+      allowed.add('bodyweight');
+    } else if (sel === 'machines' || sel === 'gym machines' || sel === 'machine' || sel === 'cable machine') {
+      allowed.add('machine');
+      allowed.add('cable machine');
+      allowed.add('bodyweight');
+    } else if (sel === 'resistance bands' || sel === 'resistance band') {
+      allowed.add('resistance band');
+      allowed.add('bodyweight');
+    } else {
+      allowed.add(sel);
+    }
+  }
+  return allowed.size > 0 ? allowed : null;
+}
+
+function filterExercisesByEquipment(exercises = [], equipmentInput) {
+  const allowedSet = getAllowedEquipmentSet(equipmentInput);
+  if (!allowedSet) return exercises;
+  const filtered = exercises.filter(ex => {
+    const eq = String(ex?.equipment || 'Bodyweight').trim().toLowerCase();
+    return allowedSet.has(eq);
+  });
+  if (filtered.length > 0) return filtered;
+  const bwFallback = exercises.filter(ex => String(ex?.equipment || '').trim().toLowerCase() === 'bodyweight');
+  return bwFallback.length > 0 ? bwFallback : exercises;
+}
+
+function doesExerciseMatchTarget(ex, targetName) {
+  const raw = String(targetName || '').trim().toLowerCase();
+  if (!raw) return false;
+
+  const aliases = [raw];
+  if (raw === 'chest') aliases.push('push-up', 'push-ups', 'pectoral', 'pec');
+  else if (raw === 'back') aliases.push('pull-up', 'pull-ups', 'lat', 'row', 'rhomboid');
+  else if (raw === 'legs' || raw === 'lower body') aliases.push('quad', 'hamstring', 'glute', 'calf', 'calves', 'squat', 'lunge', 'step-up', 'leg');
+  else if (raw === 'arms') aliases.push('bicep', 'tricep', 'forearm');
+  else if (raw === 'shoulders') aliases.push('delt', 'shoulder', 'raise', 'pike');
+  else if (raw === 'abs & core' || raw === 'core' || raw === 'abs') aliases.push('abs', 'core', 'plank', 'crunch', 'oblique');
+
+  const haystackParts = [
+    ex?.target || '',
+    ex?.secondary || '',
+    ...(Array.isArray(ex?.categories) ? ex.categories : [])
+  ].map(s => String(s).toLowerCase());
+
+  if (haystackParts.some(h => aliases.some(a => h.includes(a)))) return true;
+
+  if (raw === 'legs' || raw === 'lower body') {
+    const n = String(ex?.name || '').toLowerCase();
+    if (['squat', 'lunge', 'calf', 'glute', 'hamstring', 'quad', 'step-up', 'deadlift'].some(k => n.includes(k))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Resilient localized 30-day program generator in case remote API is deploying or unreachable
 function generateFallbackPlan(formData) {
   const goal = formData.goal || 'Build Muscle';
@@ -52,6 +134,7 @@ function generateFallbackPlan(formData) {
   const duration = Number(formData.duration) || 45;
   const split = formData.split || 'Full Body';
   const level = formData.level || 'Intermediate';
+  const equipment = Array.isArray(formData.equipment) && formData.equipment.length > 0 ? formData.equipment : ['Full Gym'];
   const restStyle = formData.restStyle || 'consecutive';
 
   const cleanTargetAreas = (Array.isArray(targetAreas) ? targetAreas : []).filter(t => t && t !== 'fullbody');
@@ -127,6 +210,7 @@ function generateFallbackPlan(formData) {
   }[goal] || { sets: 3, reps: '10-12 reps', rest: 60, weight: 'Moderate' };
 
   const defaultPool = exerciseLibrary.length > 0 ? exerciseLibrary : [];
+  const allowedPool = filterExercisesByEquipment(defaultPool, equipment);
   let activeIdx = 0;
   const sevenDaySchedule = [];
 
@@ -171,14 +255,18 @@ function generateFallbackPlan(formData) {
       const numExercises = duration >= 60 ? 6 : (duration >= 45 ? 5 : 4);
       const usedExerciseNames = new Set();
 
-      // 1. Warm-up
-      const warmupEx = defaultPool.find(ex => ex.target === 'Warm-ups' || ex.type === 'warm-up') || {
-        name: 'Dynamic Joint Mobility & Warm-up',
-        target: 'Warm-ups',
-        equipment: 'Bodyweight'
-      };
+      // 1. Warm-up (strictly from allowedPool)
+      const warmupCandidates = allowedPool.filter(ex => ex.target === 'Warm-ups' || ex.type === 'warm-up');
+      const warmupEx = warmupCandidates.length > 0
+        ? warmupCandidates[(day - 1) % warmupCandidates.length]
+        : {
+            name: 'Dynamic Joint Mobility & Warm-up',
+            target: 'Warm-ups',
+            equipment: 'Bodyweight'
+          };
       usedExerciseNames.add(warmupEx.name);
       dayExercises.push({
+        exerciseId: warmupEx.id || '',
         name: warmupEx.name,
         type: 'warm-up',
         sets: 2,
@@ -191,41 +279,44 @@ function generateFallbackPlan(formData) {
         reason: 'Prepares joints, elevates heart rate, and prevents injury',
         isPriority: false,
         gifUrl: warmupEx.gifUrl || '',
+        imageUrl: warmupEx.imageUrl || '',
+        image2Url: warmupEx.image2Url || '',
         videoUrl: warmupEx.videoUrl || '',
         instructions: warmupEx.instructions || ['Perform smooth rotational movements to lubricate joints.'],
         formTips: warmupEx.formTips || 'Breathe steadily without holding your breath.',
         commonMistakes: warmupEx.commonMistakes || 'Rushing through warm-up sets.'
       });
 
-      // 2. Inject Dedicated Priority Exercises
+      // 2. Inject Dedicated Priority Exercises (strictly from allowedPool)
       const injectedPriorityExercises = [];
       for (const pm of priorityToInject.slice(0, 2)) {
-        const priorityMatches = defaultPool.filter(ex => 
+        const priorityMatches = allowedPool.filter(ex => 
           !usedExerciseNames.has(ex.name) &&
           ex.target !== 'Warm-ups' &&
-          (
-            (ex.target && ex.target.toLowerCase().includes(pm.toLowerCase())) ||
-            (ex.categories && ex.categories.some(c => c.toLowerCase().includes(pm.toLowerCase())))
-          )
+          doesExerciseMatchTarget(ex, pm)
         );
 
         if (priorityMatches.length > 0) {
           const pickedEx = priorityMatches[(day * 3 + injectedPriorityExercises.length) % priorityMatches.length];
           usedExerciseNames.add(pickedEx.name);
+          const isBw = String(pickedEx.equipment || '').toLowerCase() === 'bodyweight';
           injectedPriorityExercises.push({
+            exerciseId: pickedEx.id || '',
             name: pickedEx.name,
             type: 'main',
             sets: goalConfig.sets + 1, // Bonus volume set for priority focus!
             reps: goalConfig.reps,
-            recommendedWeight: pickedEx.defaultWeight || goalConfig.weight,
+            recommendedWeight: isBw ? 'Bodyweight' : (pickedEx.defaultWeight || goalConfig.weight),
             restTime: goalConfig.rest,
             targetMuscles: [pm, ...(pickedEx.secondary ? [pickedEx.secondary] : [])],
             difficulty: level || pickedEx.level || 'Intermediate',
-            equipment: pickedEx.equipment || 'Gym',
+            equipment: pickedEx.equipment || 'Bodyweight',
             reason: `🎯 Priority Target: Dedicated sets for your chosen ${pm} development`,
             isPriority: true,
             priorityMuscle: pm,
             gifUrl: pickedEx.gifUrl || '',
+            imageUrl: pickedEx.imageUrl || '',
+            image2Url: pickedEx.image2Url || '',
             videoUrl: pickedEx.videoUrl || '',
             instructions: pickedEx.instructions || ['Maintain strict mind-muscle contraction.'],
             secondary: pickedEx.secondary || '',
@@ -235,38 +326,43 @@ function generateFallbackPlan(formData) {
         }
       }
 
-      // 3. Core Compound Movements for this split
-      const matchingPool = defaultPool.filter(ex => {
-        return !usedExerciseNames.has(ex.name) &&
-          ex.target !== 'Warm-ups' &&
-          dayConfig.target.some(t => 
-            (ex.target && ex.target.toLowerCase().includes(t.toLowerCase())) ||
-            (ex.categories && ex.categories.some(c => c.toLowerCase().includes(t.toLowerCase())))
-          );
-      });
-      const poolToUse = matchingPool.length >= 2 ? matchingPool : defaultPool.filter(e => !usedExerciseNames.has(e.name));
+      // 3. Core Compound Movements for this split (strictly from allowedPool)
+      const matchingPool = allowedPool.filter(ex =>
+        !usedExerciseNames.has(ex.name) &&
+        ex.target !== 'Warm-ups' &&
+        dayConfig.target.some(t => doesExerciseMatchTarget(ex, t))
+      );
+      const nonWarmupAllowed = allowedPool.filter(e => !usedExerciseNames.has(e.name) && e.target !== 'Warm-ups');
+      const poolToUse = matchingPool.length >= 2 ? matchingPool : (nonWarmupAllowed.length > 0 ? nonWarmupAllowed : allowedPool);
 
       const numCompoundsNeeded = Math.max(1, numExercises - 2 - injectedPriorityExercises.length);
       for (let c = 0; c < numCompoundsNeeded; c++) {
-        const sourceEx = poolToUse[(activeIdx * 2 + c) % poolToUse.length] || {
-          name: 'Compound Movement',
-          target: dayConfig.target[0] || 'Full Body'
+        const availablePool = poolToUse.filter(ex => !usedExerciseNames.has(ex.name));
+        const pickFrom = availablePool.length > 0 ? availablePool : poolToUse;
+        const sourceEx = pickFrom[(activeIdx * 2 + c) % pickFrom.length] || {
+          name: 'Bodyweight Push-ups',
+          target: dayConfig.target[0] || 'Full Body',
+          equipment: 'Bodyweight'
         };
         usedExerciseNames.add(sourceEx.name);
+        const isBw = String(sourceEx.equipment || '').toLowerCase() === 'bodyweight';
 
         dayExercises.push({
+          exerciseId: sourceEx.id || '',
           name: sourceEx.name,
           type: 'main',
           sets: goalConfig.sets,
           reps: goalConfig.reps,
-          recommendedWeight: sourceEx.defaultWeight || goalConfig.weight,
+          recommendedWeight: isBw ? 'Bodyweight' : (sourceEx.defaultWeight || goalConfig.weight),
           restTime: goalConfig.rest,
           targetMuscles: sourceEx.target ? [sourceEx.target] : dayConfig.target,
           difficulty: level || sourceEx.level || 'Intermediate',
-          equipment: sourceEx.equipment || 'Gym',
+          equipment: sourceEx.equipment || 'Bodyweight',
           reason: `Core compound movement targeting ${sourceEx.target || dayConfig.target[0]} for ${goal}`,
           isPriority: false,
           gifUrl: sourceEx.gifUrl || '',
+          imageUrl: sourceEx.imageUrl || '',
+          image2Url: sourceEx.image2Url || '',
           videoUrl: sourceEx.videoUrl || '',
           instructions: sourceEx.instructions || ['Maintain tight core and neutral spine.'],
           secondary: sourceEx.secondary || '',
@@ -278,13 +374,21 @@ function generateFallbackPlan(formData) {
       // Append priority exercises
       dayExercises.push(...injectedPriorityExercises);
 
-      // 4. Cooldown
-      const cooldownEx = defaultPool.find(ex => ex.name && (ex.name.toLowerCase().includes('stretch') || ex.name.toLowerCase().includes('plank'))) || {
-        name: 'Cool-Down Mobility & Stretching',
-        target: 'Recovery',
-        equipment: 'Bodyweight'
-      };
+      // 4. Cooldown (strictly from allowedPool)
+      const cooldownCandidates = allowedPool.filter(ex =>
+        ex.name &&
+        !usedExerciseNames.has(ex.name) &&
+        (
+          ex.name.toLowerCase().includes('stretch') ||
+          ex.name.toLowerCase().includes('plank') ||
+          ex.name.toLowerCase().includes('cobra') ||
+          ex.name.toLowerCase().includes('bridge') ||
+          ex.target === 'Warm-ups'
+        )
+      );
+      const cooldownEx = cooldownCandidates[day % Math.max(1, cooldownCandidates.length)] || warmupEx;
       dayExercises.push({
+        exerciseId: cooldownEx.id || '',
         name: cooldownEx.name,
         type: 'cooldown',
         sets: 2,
@@ -293,14 +397,16 @@ function generateFallbackPlan(formData) {
         restTime: 30,
         targetMuscles: ['Recovery', 'Full Body'],
         difficulty: level,
-        equipment: 'Bodyweight',
+        equipment: cooldownEx.equipment || 'Bodyweight',
         reason: 'Aids recovery, reduces post-workout soreness, and elongates muscle fibers',
         isPriority: false,
         gifUrl: cooldownEx.gifUrl || '',
+        imageUrl: cooldownEx.imageUrl || '',
+        image2Url: cooldownEx.image2Url || '',
         videoUrl: cooldownEx.videoUrl || '',
-        instructions: ['Breathe deeply and gently relax into each stretch position.'],
-        formTips: 'Never bounce aggressively in deep stretches.',
-        commonMistakes: 'Skipping cooldown stretches.'
+        instructions: cooldownEx.instructions || ['Breathe deeply and gently relax into each stretch position.'],
+        formTips: cooldownEx.formTips || 'Never bounce aggressively in deep stretches.',
+        commonMistakes: cooldownEx.commonMistakes || 'Skipping cooldown stretches.'
       });
 
       sevenDaySchedule.push({

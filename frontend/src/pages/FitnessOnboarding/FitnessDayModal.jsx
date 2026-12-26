@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Play,
@@ -11,21 +11,27 @@ import {
   Snowflake,
   Sparkles,
   Timer,
-  Weight
+  Weight,
+  Video,
+  ChevronUp
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkout } from '../../context/WorkoutContext.jsx';
 import { useUser } from '../../context/UserContext.jsx';
 import useScrollLock from '../../hooks/useScrollLock.js';
+import { exerciseLibrary } from '../../data/workouts.js';
+import ExerciseVideoPlayer from '../../components/ExerciseVideoPlayer.jsx';
 
 export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDoneDay, onClose }) {
   const navigate = useNavigate();
   const { startWorkout, activeWorkout } = useWorkout();
   const { user } = useUser();
+  const [previewKey, setPreviewKey] = useState(null);
 
   useScrollLock(Boolean(dayData));
 
   useEffect(() => {
+    setPreviewKey(null);
     if (!dayData) return;
     const handleKey = (e) => {
       if (e.key === 'Escape') onClose?.();
@@ -33,6 +39,26 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [dayData, onClose]);
+
+  const resolveMedia = (ex) => {
+    const clean = (ex?.name || '').toLowerCase().trim();
+    const match = exerciseLibrary.find(lib =>
+      (ex?.exerciseId && lib.id === ex.exerciseId) ||
+      lib.name.toLowerCase().trim() === clean ||
+      lib.name.toLowerCase().includes(clean) ||
+      clean.includes(lib.name.toLowerCase())
+    );
+    return {
+      exerciseId: ex?.exerciseId || match?.id || '',
+      videoUrl: ex?.videoUrl || match?.videoUrl || '',
+      imageUrl: ex?.imageUrl || match?.imageUrl || '',
+      image2Url: ex?.image2Url || match?.image2Url || '',
+      gifUrl: ex?.gifUrl || match?.gifUrl || '',
+      instructions: (ex?.instructions && ex.instructions.length > 0) ? ex.instructions : (match?.instructions || []),
+      formTips: ex?.formTips || match?.formTips || '',
+      commonMistakes: ex?.commonMistakes || match?.commonMistakes || ''
+    };
+  };
 
   if (!dayData) return null;
 
@@ -62,8 +88,9 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
       exercises: (dayData.exercises || []).map(ex => {
         const pr = user?.fitnessStats?.workoutPRs?.[ex.name];
         const prevWeight = typeof pr === 'number' ? pr : (pr?.weight?.value || 0);
+        const media = resolveMedia(ex);
         return {
-          id: ex.exerciseId || `ai-ex-${Math.random()}`,
+          id: media.exerciseId || `ai-ex-${Math.random()}`,
           name: ex.name,
           type: ex.type || 'main',
           sets: Array(ex.sets || 3).fill(null).map(() => ({ reps: ex.reps || 10, weight: prevWeight, isCompleted: dayData.isCompleted || false })),
@@ -71,14 +98,16 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
           restTime: ex.restTime || 60,
           targetMuscles: ex.targetMuscles || [],
           difficulty: ex.difficulty || 'Beginner',
-          equipment: ex.equipment || 'None',
+          equipment: ex.equipment || 'Bodyweight',
           reason: ex.reason || '',
-          gifUrl: ex.gifUrl || '',
-          videoUrl: ex.videoUrl || '',
-          instructions: ex.instructions || [],
+          gifUrl: media.gifUrl,
+          imageUrl: media.imageUrl,
+          image2Url: media.image2Url,
+          videoUrl: media.videoUrl,
+          instructions: media.instructions,
           secondary: ex.secondary || '',
-          formTips: ex.formTips || '',
-          commonMistakes: ex.commonMistakes || ''
+          formTips: media.formTips,
+          commonMistakes: media.commonMistakes
         };
       })
     });
@@ -220,67 +249,102 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
                 </div>
 
                 <div className="space-y-2.5">
-                  {exercises.map((ex, i) => (
-                    <div
-                      key={i}
-                      className="bg-fit-surface2/60 border border-fit-border rounded-2xl p-4 transition-colors hover:border-fit-primary/40"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[11px] font-bold text-fit-muted font-mono">
-                              {String(i + 1).padStart(2, '0')}
+                  {exercises.map((ex, i) => {
+                    const cardKey = `${type}-${i}`;
+                    const isPreviewOpen = previewKey === cardKey;
+                    const media = resolveMedia(ex);
+                    return (
+                      <div
+                        key={cardKey}
+                        className="bg-fit-surface2/60 border border-fit-border rounded-2xl p-4 transition-colors hover:border-fit-primary/40"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-[11px] font-bold text-fit-muted font-mono">
+                                {String(i + 1).padStart(2, '0')}
+                              </span>
+                              <h4 className="font-bold text-fit-text text-sm sm:text-base leading-snug">
+                                {ex.name}
+                              </h4>
+                              {ex.isPriority && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+                                  <Sparkles size={10} /> Priority: {ex.priorityMuscle || ex.targetMuscles?.[0]}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <span className="text-xs font-extrabold font-mono px-2.5 py-1 bg-fit-surface rounded-lg text-fit-primary border border-fit-border shrink-0">
+                            {ex.sets} × {ex.reps}
+                          </span>
+                        </div>
+
+                        {ex.reason && (
+                          <p className="text-xs text-fit-muted mt-2 leading-relaxed">
+                            {ex.reason}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-fit-border/60 text-[11px] font-medium text-fit-muted">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {ex.targetMuscles?.map((m) => (
+                              <span
+                                key={m}
+                                className="px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border text-fit-text font-semibold"
+                              >
+                                {m}
+                              </span>
+                            ))}
+                            {ex.equipment && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border">
+                                <Dumbbell size={11} className="text-fit-primary" />
+                                {ex.equipment}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border">
+                              <Timer size={11} className="text-amber-500" />
+                              Rest {ex.restTime || 60}s
                             </span>
-                            <h4 className="font-bold text-fit-text text-sm sm:text-base leading-snug">
-                              {ex.name}
-                            </h4>
-                            {ex.isPriority && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
-                                <Sparkles size={10} /> Priority: {ex.priorityMuscle || ex.targetMuscles?.[0]}
+                            {ex.recommendedWeight && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border">
+                                <Weight size={11} className="text-emerald-500" />
+                                {ex.recommendedWeight}
                               </span>
                             )}
                           </div>
+
+                          {(media.videoUrl || media.imageUrl) && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewKey(isPreviewOpen ? null : cardKey)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer shrink-0 ${
+                                isPreviewOpen
+                                  ? 'bg-fit-primary text-white border-fit-primary'
+                                  : 'bg-fit-surface border-fit-border text-fit-primary hover:border-fit-primary/50'
+                              }`}
+                            >
+                              {isPreviewOpen ? <ChevronUp size={13} /> : <Video size={13} />}
+                              {isPreviewOpen ? 'Hide Demo' : 'Watch Demo'}
+                            </button>
+                          )}
                         </div>
 
-                        <span className="text-xs font-extrabold font-mono px-2.5 py-1 bg-fit-surface rounded-lg text-fit-primary border border-fit-border shrink-0">
-                          {ex.sets} × {ex.reps}
-                        </span>
-                      </div>
-
-                      {ex.reason && (
-                        <p className="text-xs text-fit-muted mt-2 leading-relaxed">
-                          {ex.reason}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-fit-border/60 text-[11px] font-medium text-fit-muted">
-                        {ex.targetMuscles?.map((m) => (
-                          <span
-                            key={m}
-                            className="px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border text-fit-text font-semibold"
-                          >
-                            {m}
-                          </span>
-                        ))}
-                        {ex.equipment && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border">
-                            <Dumbbell size={11} className="text-fit-primary" />
-                            {ex.equipment}
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border">
-                          <Timer size={11} className="text-amber-500" />
-                          Rest {ex.restTime || 60}s
-                        </span>
-                        {ex.recommendedWeight && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-fit-surface border border-fit-border">
-                            <Weight size={11} className="text-emerald-500" />
-                            {ex.recommendedWeight}
-                          </span>
+                        {isPreviewOpen && (
+                          <div className="mt-3 pt-3 border-t border-fit-border/60">
+                            <ExerciseVideoPlayer
+                              videoUrl={media.videoUrl}
+                              imageUrl={media.imageUrl}
+                              image2Url={media.image2Url}
+                              gifUrl={media.gifUrl}
+                              name={ex.name}
+                              target={ex.targetMuscles?.[0] || ''}
+                            />
+                          </div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             );
