@@ -197,11 +197,11 @@ export default function FitnessBodyCare() {
             <h1 className="text-2xl sm:text-4xl font-black text-fit-text flex items-center gap-3">
               BodyCare AI
               <span className="px-3 py-1 rounded-full bg-gradient-to-r from-fit-primary/20 to-teal-500/20 border border-fit-primary/30 text-xs font-bold text-fit-primary flex items-center gap-1.5 shadow-[0_0_15px_rgba(34,197,94,0.15)]">
-                <Sparkles size={13} /> FitKart Clinical AI
+                <Sparkles size={13} /> Pain &amp; Recovery Guide
               </span>
             </h1>
             <p className="text-fit-muted text-sm mt-1 max-w-2xl">
-              Select an area of discomfort, describe your symptoms, and receive personalized recovery routines, thermal therapy advice, and medical safety guidance.
+              Tap where it hurts, answer a few simple questions, and get easy stretches, ice/heat tips, and safety advice.
             </p>
           </div>
 
@@ -241,7 +241,7 @@ export default function FitnessBodyCare() {
             <div className="w-full flex items-center justify-between mb-4">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-fit-primary">Step 1</span>
-                <h2 className="text-lg font-black text-fit-text">Target Discomfort Zone</h2>
+                <h2 className="text-lg font-black text-fit-text">Where Does It Hurt?</h2>
               </div>
               {selectedPart && (
                 <span className="px-3 py-1 rounded-full bg-fit-primary/10 border border-fit-primary/30 text-xs font-bold text-fit-primary flex items-center gap-1.5 animate-in fade-in">

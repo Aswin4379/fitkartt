@@ -4,28 +4,28 @@ import { useTheme } from '../../context/ThemeContext.jsx';
 
 export const BODY_PARTS_METADATA = {
   // Front View
-  'neck': { id: 'neck', name: 'Neck & Cervical Spine', view: 'front', commonIssues: ['Stiffness', 'Whiplash', 'Nerve pinch'] },
-  'shoulders': { id: 'shoulders', name: 'Shoulders (Deltoids / Rotator Cuff)', view: 'front', commonIssues: ['Impingement', 'Rotator cuff strain', 'Bursitis'] },
-  'chest': { id: 'chest', name: 'Chest (Pectorals & Ribs)', view: 'front', commonIssues: ['Costochondritis', 'Pec strain', 'Intercostal tension'] },
-  'abdomen': { id: 'abdomen', name: 'Abdomen & Core', view: 'front', commonIssues: ['Rectus strain', 'Hernia discomfort', 'Oblique cramp'] },
-  'biceps': { id: 'biceps', name: 'Upper Arms (Biceps)', view: 'front', commonIssues: ['Bicep tendonitis', 'Muscle pull'] },
-  'elbows': { id: 'elbows', name: 'Elbows (Inner / Golfer\'s)', view: 'front', commonIssues: ['Medial epicondylitis', 'Joint stiffness'] },
-  'wrists-hands': { id: 'wrists-hands', name: 'Wrists & Hands', view: 'front', commonIssues: ['Carpal tunnel', 'Sprain', 'Tendonitis'] },
-  'hips-groin': { id: 'hips-groin', name: 'Hips & Groin', view: 'front', commonIssues: ['Groin pull', 'Hip flexor strain', 'Labral discomfort'] },
-  'quads': { id: 'quads', name: 'Thighs (Quadriceps)', view: 'front', commonIssues: ['Quad strain', 'Muscle contusion'] },
-  'knees': { id: 'knees', name: 'Knees (Patella / Joint)', view: 'front', commonIssues: ['Runner\'s knee', 'Meniscus irritation', 'Patellar tendonitis'] },
-  'shins-ankles': { id: 'shins-ankles', name: 'Shins & Ankles', view: 'front', commonIssues: ['Shin splints', 'Ankle sprain'] },
-  'feet': { id: 'feet', name: 'Feet & Toes', view: 'front', commonIssues: ['Plantar fasciitis', 'Arch pain'] },
+  'neck': { id: 'neck', name: 'Neck', view: 'front', commonIssues: ['Stiff neck', 'Muscle strain', 'Pinched nerve'] },
+  'shoulders': { id: 'shoulders', name: 'Shoulders', view: 'front', commonIssues: ['Shoulder strain', 'Tight joint', 'Lifting soreness'] },
+  'chest': { id: 'chest', name: 'Chest & Ribs', view: 'front', commonIssues: ['Chest tightness', 'Muscle pull', 'Rib soreness'] },
+  'abdomen': { id: 'abdomen', name: 'Stomach & Core', view: 'front', commonIssues: ['Ab strain', 'Side cramp', 'Core soreness'] },
+  'biceps': { id: 'biceps', name: 'Upper Arms (Biceps)', view: 'front', commonIssues: ['Arm strain', 'Muscle pull'] },
+  'elbows': { id: 'elbows', name: 'Inner Elbow', view: 'front', commonIssues: ['Elbow soreness', 'Joint stiffness'] },
+  'wrists-hands': { id: 'wrists-hands', name: 'Wrists & Hands', view: 'front', commonIssues: ['Wrist strain', 'Sprain', 'Grip pain'] },
+  'hips-groin': { id: 'hips-groin', name: 'Hips & Groin', view: 'front', commonIssues: ['Groin pull', 'Hip tightness', 'Joint soreness'] },
+  'quads': { id: 'quads', name: 'Front Thighs', view: 'front', commonIssues: ['Thigh strain', 'Muscle soreness'] },
+  'knees': { id: 'knees', name: 'Knees', view: 'front', commonIssues: ['Runner\'s knee', 'Knee ache', 'Squat soreness'] },
+  'shins-ankles': { id: 'shins-ankles', name: 'Shins & Ankles', view: 'front', commonIssues: ['Shin pain', 'Ankle twist / sprain'] },
+  'feet': { id: 'feet', name: 'Feet & Toes', view: 'front', commonIssues: ['Heel or arch pain', 'Foot soreness'] },
 
   // Back View
-  'upper-back': { id: 'upper-back', name: 'Upper Back & Shoulder Blades', view: 'back', commonIssues: ['Rhomboid spasm', 'Thoracic stiffness', 'Trap tightness'] },
-  'triceps': { id: 'triceps', name: 'Triceps / Rear Arm', view: 'back', commonIssues: ['Tricep tendonitis', 'Overuse strain'] },
-  'elbows-back': { id: 'elbows-back', name: 'Outer Elbows (Tennis Elbow)', view: 'back', commonIssues: ['Lateral epicondylitis', 'Olecranon irritation'] },
-  'lower-back': { id: 'lower-back', name: 'Lower Back (Lumbar)', view: 'back', commonIssues: ['Lumbar strain', 'SI joint dysfunction', 'Sciatica'] },
-  'glutes': { id: 'glutes', name: 'Glutes & Piriformis', view: 'back', commonIssues: ['Piriformis syndrome', 'Gluteal tendinopathy'] },
-  'hamstrings': { id: 'hamstrings', name: 'Hamstrings (Back of Thigh)', view: 'back', commonIssues: ['Hamstring strain', 'Tightness'] },
-  'calves': { id: 'calves', name: 'Calves (Gastrocnemius)', view: 'back', commonIssues: ['Calf cramp', 'Muscle tear', 'Tightness'] },
-  'achilles-heels': { id: 'achilles-heels', name: 'Achilles Tendon & Heels', view: 'back', commonIssues: ['Achilles tendonitis', 'Heel spur pain'] },
+  'upper-back': { id: 'upper-back', name: 'Upper Back & Shoulder Blades', view: 'back', commonIssues: ['Upper back knot', 'Stiff neck/traps', 'Posture ache'] },
+  'triceps': { id: 'triceps', name: 'Back of Upper Arm (Triceps)', view: 'back', commonIssues: ['Tricep tightness', 'Arm soreness'] },
+  'elbows-back': { id: 'elbows-back', name: 'Outer Elbow', view: 'back', commonIssues: ['Outer elbow ache', 'Overuse soreness'] },
+  'lower-back': { id: 'lower-back', name: 'Lower Back', view: 'back', commonIssues: ['Back strain', 'Stiffness', 'Nerve ache'] },
+  'glutes': { id: 'glutes', name: 'Glutes / Hips', view: 'back', commonIssues: ['Tight hip/glute', 'Muscle soreness'] },
+  'hamstrings': { id: 'hamstrings', name: 'Back of Thighs', view: 'back', commonIssues: ['Thigh pull', 'Tight muscles'] },
+  'calves': { id: 'calves', name: 'Calves (Back of Lower Leg)', view: 'back', commonIssues: ['Calf cramp', 'Muscle tightness'] },
+  'achilles-heels': { id: 'achilles-heels', name: 'Heel & Back of Ankle', view: 'back', commonIssues: ['Heel soreness', 'Ankle tightness'] },
 };
 
 export default function InteractiveBodySelector({ selectedPart, onSelectPart, view, onViewChange }) {
@@ -66,7 +66,7 @@ export default function InteractiveBodySelector({ selectedPart, onSelectPart, vi
               : 'text-fit-muted hover:text-fit-text'
           }`}
         >
-          Anterior (Front View)
+          Front View
         </button>
         <button
           type="button"
@@ -77,7 +77,7 @@ export default function InteractiveBodySelector({ selectedPart, onSelectPart, vi
               : 'text-fit-muted hover:text-fit-text'
           }`}
         >
-          Posterior (Back View)
+          Back View
         </button>
       </div>
 

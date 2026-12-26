@@ -3,32 +3,32 @@ import { Sparkles, Shield, AlertCircle, Clock, Activity, Zap, Check } from 'luci
 import { BODY_PARTS_METADATA } from './InteractiveBodySelector.jsx';
 
 const PAIN_TYPES = [
-  'Dull Ache',
-  'Sharp / Stabbing',
-  'Stiffness & Tightness',
-  'Burning Sensation',
-  'Throbbing Pain',
-  'Tingling & Numbness',
-  'Muscle Spasm / Knot',
-  'Deep Soreness'
+  'Light / Continuous ache',
+  'Sharp / Sudden pain',
+  'Tight / Hard to move',
+  'Burning feeling',
+  'Pulsing / Throbbing pain',
+  'Numb / Tingling feeling',
+  'Muscle cramp / tight knot',
+  'Deep muscle soreness'
 ];
 
 const ONSET_OPTIONS = [
-  'Just today (Few hours)',
-  '2 - 3 days ago',
-  '1 - 2 weeks ago',
-  'Over 1 month (Chronic)'
+  'Started today',
+  '2 – 3 days ago',
+  '1 – 2 weeks ago',
+  'More than 1 month'
 ];
 
 const ADDITIONAL_SYMPTOMS_LIST = [
-  'Swelling / Inflammation',
-  'Reduced Range of Motion',
-  'Radiating down arm / leg',
-  'Muscle Weakness',
-  'Popping / Clicking Sound',
-  'Morning Stiffness',
-  'Numbness / Pins & Needles',
-  'Tender to Touch'
+  'Swelling / Puffy area',
+  'Hard to bend or move',
+  'Spreading to arm / leg',
+  'Area feels weak',
+  'Clicking or popping sound',
+  'Stiff after waking up',
+  'Numbness / Pins & needles',
+  'Hurts when touched'
 ];
 
 export default function BodyCareQuestionnaire({
@@ -71,10 +71,10 @@ export default function BodyCareQuestionnaire({
   };
 
   const getSeverityLabel = (sev) => {
-    if (sev <= 3) return 'Mild Discomfort';
-    if (sev <= 6) return 'Moderate Pain';
-    if (sev <= 8) return 'Severe Pain';
-    return 'Very Severe / Intense';
+    if (sev <= 3) return 'Light Pain';
+    if (sev <= 6) return 'Medium Pain';
+    if (sev <= 8) return 'Strong Pain';
+    return 'Very Severe Pain';
   };
 
   if (!selectedPart) {
@@ -83,9 +83,9 @@ export default function BodyCareQuestionnaire({
         <div className="w-16 h-16 rounded-2xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-500 mb-4 animate-pulse">
           <Activity size={32} />
         </div>
-        <h3 className="text-xl font-bold text-fit-text mb-2">Select a Body Area First</h3>
+        <h3 className="text-xl font-bold text-fit-text mb-2">Pick Where It Hurts</h3>
         <p className="text-fit-muted text-sm max-w-sm">
-          Tap an area on the interactive body illustration (or choose a quick-select chip) to begin your tailored assessment.
+          Tap the body part on the left picture (or select a button below it) to answer a few simple questions.
         </p>
       </div>
     );
@@ -108,7 +108,7 @@ export default function BodyCareQuestionnaire({
           </h2>
         </div>
         <span className="px-3 py-1 rounded-full bg-fit-surface2 text-fit-muted text-xs font-bold border border-fit-border capitalize">
-          {metadata?.view || 'Anterior'} View
+          {metadata?.view === 'back' ? 'Back View' : 'Front View'}
         </span>
       </div>
 
@@ -116,7 +116,7 @@ export default function BodyCareQuestionnaire({
       <div>
         <label className="block text-sm font-bold text-fit-text mb-2.5 flex items-center gap-1.5">
           <Zap size={16} className="text-teal-500" />
-          1. What type of pain or discomfort are you experiencing?
+          1. What does the pain feel like?
         </label>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {PAIN_TYPES.map((type) => {
@@ -143,7 +143,7 @@ export default function BodyCareQuestionnaire({
       <div>
         <label className="block text-sm font-bold text-fit-text mb-2.5 flex items-center gap-1.5">
           <Clock size={16} className="text-teal-500" />
-          2. When did it start?
+          2. When did this pain start?
         </label>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {ONSET_OPTIONS.map((opt) => {
@@ -171,7 +171,7 @@ export default function BodyCareQuestionnaire({
         <div className="flex items-center justify-between mb-2">
           <label className="text-sm font-bold text-fit-text flex items-center gap-1.5">
             <Activity size={16} className="text-teal-500" />
-            3. How severe is the pain?
+            3. How strong is the pain?
           </label>
           <span className={`px-3 py-1 rounded-full text-xs font-black border ${getSeverityColor(formData.severity)}`}>
             Level {formData.severity}/10 &bull; {getSeverityLabel(formData.severity)}
@@ -187,26 +187,26 @@ export default function BodyCareQuestionnaire({
             className="w-full accent-fit-primary cursor-pointer h-2 bg-fit-border rounded-lg"
           />
           <div className="flex justify-between text-[11px] text-fit-muted font-bold mt-2">
-            <span>1 (Very Mild)</span>
-            <span>5 (Moderate)</span>
-            <span>10 (Unbearable)</span>
+            <span>1 (Very Light)</span>
+            <span>5 (Medium)</span>
+            <span>10 (Very Severe)</span>
           </div>
         </div>
       </div>
 
-      {/* 4. Injury / Trauma Question */}
+      {/* 4. Injury / Fall Question */}
       <div className="bg-fit-surface2 border border-fit-border rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <label className="text-sm font-bold text-fit-text flex items-center gap-1.5">
-            <AlertCircle size={16} className="text-teal-500" />
-            4. Was there a specific injury or sudden trauma?
+            <AlertCircle size={16} className="text-teal-500 shrink-0" />
+            4. Did this happen from an injury or fall?
           </label>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setFormData(prev => ({ ...prev, isInjury: false, injuryDetails: '' }))}
+              onClick={() => setFormData(prev => ({ ...prev, injuryRelated: false, isInjury: false, injuryDetails: '' }))}
               className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                !formData.isInjury
+                !(formData.injuryRelated || formData.isInjury)
                   ? 'bg-fit-surface text-fit-text border border-fit-border shadow-sm'
                   : 'text-fit-muted hover:text-fit-text'
               }`}
@@ -215,9 +215,9 @@ export default function BodyCareQuestionnaire({
             </button>
             <button
               type="button"
-              onClick={() => setFormData(prev => ({ ...prev, isInjury: true }))}
+              onClick={() => setFormData(prev => ({ ...prev, injuryRelated: true, isInjury: true }))}
               className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                formData.isInjury
+                (formData.injuryRelated || formData.isInjury)
                   ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
                   : 'text-fit-muted hover:text-fit-text'
               }`}
@@ -227,11 +227,11 @@ export default function BodyCareQuestionnaire({
           </div>
         </div>
 
-        {formData.isInjury && (
+        {(formData.injuryRelated || formData.isInjury) && (
           <div className="pt-2 animate-in fade-in duration-200">
             <input
               type="text"
-              placeholder="e.g. Slipped on stairs, felt a pop while bench pressing, twisted ankle while running"
+              placeholder="e.g. Slipped on stairs, pulled muscle while lifting weights, twisted ankle while running"
               value={formData.injuryDetails}
               onChange={(e) => setFormData(prev => ({ ...prev, injuryDetails: e.target.value }))}
               className="w-full bg-fit-surface border border-fit-border rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-fit-text placeholder-fit-muted focus:border-amber-500 outline-none"
@@ -240,11 +240,11 @@ export default function BodyCareQuestionnaire({
         )}
       </div>
 
-      {/* 5. Additional Associated Symptoms */}
+      {/* 5. Additional Associated Signs */}
       <div>
         <label className="block text-sm font-bold text-fit-text mb-2.5 flex items-center gap-1.5">
           <Shield size={16} className="text-teal-500" />
-          5. Are any other symptoms present?
+          5. Do you have any of these signs too?
         </label>
         <div className="flex flex-wrap gap-2">
           {ADDITIONAL_SYMPTOMS_LIST.map((sym) => {
@@ -272,13 +272,13 @@ export default function BodyCareQuestionnaire({
       <div>
         <label className="block text-sm font-bold text-fit-text mb-2 flex items-center gap-1.5">
           <Sparkles size={16} className="text-teal-500" />
-          6. Describe your symptoms in your own words (optional)
+          6. Tell us more in your own words (optional)
         </label>
         <textarea
           rows={3}
-          placeholder="e.g. It hurts more when I sit down or bend forward, but feels a bit better when I walk around. Started after my deadlift workout..."
-          value={formData.userDescription}
-          onChange={(e) => setFormData(prev => ({ ...prev, userDescription: e.target.value }))}
+          placeholder="e.g. It hurts more when I sit down or bend forward, but feels better when I walk around. Started after my workout..."
+          value={formData.customDescription ?? formData.userDescription ?? ''}
+          onChange={(e) => setFormData(prev => ({ ...prev, customDescription: e.target.value, userDescription: e.target.value }))}
           className="w-full bg-fit-surface2 border border-fit-border rounded-2xl p-4 text-xs sm:text-sm text-fit-text placeholder-fit-muted focus:border-fit-primary outline-none transition-colors"
         />
       </div>
@@ -293,7 +293,7 @@ export default function BodyCareQuestionnaire({
           className="w-4 h-4 rounded accent-fit-primary bg-fit-surface border-fit-border cursor-pointer"
         />
         <label htmlFor="consent-checkbox" className="text-xs text-fit-muted cursor-pointer select-none">
-          Save this assessment to my private FitKart profile to track my recovery history.
+          Save this checkup to my FitKart profile so I can track my recovery.
         </label>
       </div>
 
@@ -306,12 +306,12 @@ export default function BodyCareQuestionnaire({
         {loading ? (
           <>
             <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            Analyzing with FitKart AI...
+            Checking with FitKart AI...
           </>
         ) : (
           <>
             <Sparkles size={18} />
-            Generate BodyCare AI Guidance
+            Get Recovery &amp; Care Advice
           </>
         )}
       </button>
