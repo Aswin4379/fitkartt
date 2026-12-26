@@ -193,7 +193,11 @@ const userSchema = new mongoose.Schema({
           commonMistakes: { type: String }
         }],
         isCompleted: { type: Boolean, default: false },
-        completedAt: { type: Date }
+        completedAt: { type: Date },
+        completedExercisesCount: { type: Number },
+        totalExercisesCount: { type: Number },
+        completedSetsCount: { type: Number },
+        totalSetsCount: { type: Number }
       }]
     },
     activeWorkoutSession: { type: mongoose.Schema.Types.Mixed, default: null }

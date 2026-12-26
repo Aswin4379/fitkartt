@@ -13,7 +13,8 @@ import {
   Timer,
   Weight,
   Video,
-  ChevronUp
+  ChevronUp,
+  Lock
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkout } from '../../context/WorkoutContext.jsx';
@@ -22,7 +23,7 @@ import useScrollLock from '../../hooks/useScrollLock.js';
 import { exerciseLibrary } from '../../data/workouts.js';
 import ExerciseVideoPlayer from '../../components/ExerciseVideoPlayer.jsx';
 
-export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDoneDay, onClose }) {
+export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDoneDay, nextIncompleteDay, onClose }) {
   const navigate = useNavigate();
   const { startWorkout, activeWorkout } = useWorkout();
   const { user } = useUser();
@@ -73,10 +74,28 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
     ? activeWorkout.exercises.filter(ex => ex.sets?.every(s => s.isCompleted)).length
     : 0;
 
-  const totalExercisesCount = dayData.exercises?.length || 0;
-  const isScheduledForTomorrow = Boolean(isTodayWorkoutDone && dayData.day === (todayDoneDay + 1) && !dayData.isCompleted);
+  const activeTotalCount = activeWorkout?.exercises?.length || dayData.exercises?.length || 0;
+  const activeRemainingCount = Math.max(0, activeTotalCount - activeCompletedCount);
+
+  const totalExercisesCount = dayData.totalExercisesCount || dayData.exercises?.length || 0;
+  const completedExercisesCount = typeof dayData.completedExercisesCount === 'number'
+    ? dayData.completedExercisesCount
+    : (dayData.isCompleted ? totalExercisesCount : activeCompletedCount);
+  const remainingExercisesCount = Math.max(0, totalExercisesCount - completedExercisesCount);
+
+  const isLockedFutureDay = Boolean(
+    !dayData.isCompleted &&
+    !isThisWorkoutActive &&
+    (isTodayWorkoutDone
+      ? dayData.day > (todayDoneDay || 0)
+      : (nextIncompleteDay ? dayData.day > nextIncompleteDay : false))
+  );
+  const isScheduledForTomorrow = Boolean(
+    isLockedFutureDay && isTodayWorkoutDone && (dayData.day === (todayDoneDay + 1) || dayData.day === nextIncompleteDay)
+  );
 
   const handleStart = () => {
+    if (isLockedFutureDay) return;
     if (isThisWorkoutActive) {
       navigate('/fitness/active');
       return;
@@ -93,7 +112,7 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
           id: media.exerciseId || `ai-ex-${Math.random()}`,
           name: ex.name,
           type: ex.type || 'main',
-          sets: Array(ex.sets || 3).fill(null).map(() => ({ reps: ex.reps || 10, weight: prevWeight, isCompleted: dayData.isCompleted || false })),
+          sets: Array(ex.sets || 3).fill(null).map(() => ({ reps: ex.reps || 10, weight: prevWeight, isCompleted: false })),
           recommendedWeight: ex.recommendedWeight || 'Bodyweight',
           restTime: ex.restTime || 60,
           targetMuscles: ex.targetMuscles || [],
@@ -172,19 +191,19 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
             <span className="text-fit-primary font-black text-[11px] uppercase tracking-widest bg-fit-primary/10 px-2.5 py-0.5 rounded-full border border-fit-primary/25">
               Day {dayData.day}
             </span>
-            {isScheduledForTomorrow && (
-              <span className="bg-blue-500/10 border border-blue-500/30 text-blue-600 dark:text-blue-400 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
-                Scheduled for Tomorrow
+            {isLockedFutureDay && (
+              <span className="inline-flex items-center gap-1 bg-blue-500/10 border border-blue-500/30 text-blue-600 dark:text-blue-400 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wide">
+                <Lock size={10} /> {isScheduledForTomorrow ? 'Tomorrow · View Only Today' : 'Upcoming · Preview Only'}
               </span>
             )}
             {isThisWorkoutActive && (
               <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/25 text-[10px] font-bold uppercase tracking-wide">
-                <Activity size={11} /> In Progress ({activeCompletedCount}/{activeWorkout.exercises?.length || totalExercisesCount})
+                <Activity size={11} /> In Progress ({activeCompletedCount}/{activeTotalCount} Done · {activeRemainingCount} Left)
               </span>
             )}
             {dayData.isCompleted && (
               <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/25 text-[10px] font-bold uppercase tracking-wide">
-                <CheckCircle2 size={11} /> Completed
+                <CheckCircle2 size={11} /> {completedExercisesCount}/{totalExercisesCount} Exercises Done
               </span>
             )}
           </div>
@@ -200,7 +219,13 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
             </div>
             <div className="inline-flex items-center gap-1.5 text-fit-text bg-fit-surface2 px-2.5 py-1 rounded-lg border border-fit-border font-semibold">
               <Dumbbell size={14} className="text-fit-primary shrink-0" />
-              <span>{totalExercisesCount} Exercises</span>
+              <span>
+                {isThisWorkoutActive
+                  ? `${activeCompletedCount}/${activeTotalCount} Done • ${activeRemainingCount} Remaining`
+                  : dayData.isCompleted
+                  ? `${completedExercisesCount}/${totalExercisesCount} Done${remainingExercisesCount > 0 ? ` • ${remainingExercisesCount} Skipped` : ''}`
+                  : `${totalExercisesCount} Exercises`}
+              </span>
             </div>
           </div>
         </div>
@@ -210,18 +235,24 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-5 sm:p-6 space-y-6"
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          {/* Rest Recommendation Alert if today's workout is already done */}
-          {isScheduledForTomorrow && (
-            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3">
+          {/* Strict Schedule Lock Alert: View-Only Mode for Tomorrow / Future Days */}
+          {isLockedFutureDay && (
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex items-start gap-3">
               <div className="p-2 rounded-xl bg-amber-500/20 text-amber-500 shrink-0 mt-0.5">
-                <Sparkles size={16} />
+                <Lock size={16} />
               </div>
               <div>
                 <h4 className="font-bold text-amber-600 dark:text-amber-400 text-xs sm:text-sm">
-                  Today&apos;s Session Completed
+                  {isTodayWorkoutDone
+                    ? (isScheduledForTomorrow
+                        ? "Tomorrow's Schedule — Cannot Be Started Today"
+                        : `Day ${dayData.day} Upcoming Schedule — View Only Today`)
+                    : `Day ${dayData.day} Is Locked — Complete Day ${nextIncompleteDay} First`}
                 </h4>
                 <p className="text-fit-muted text-xs mt-1 leading-relaxed">
-                  You already finished Day {todayDoneDay || (dayData.day - 1)} today. Allow 24–48 hours for recovery — Day {dayData.day} is queued for <strong>tomorrow</strong>.
+                  {isTodayWorkoutDone
+                    ? `You already completed Day ${todayDoneDay} today. To follow a genuine 30-day schedule with proper recovery, future workout days are locked today. You can view exercises and watch demo videos here, and train tomorrow!`
+                    : `Your 30-day plan unlocks one workout day at a time in sequence. Complete Day ${nextIncompleteDay} first — you can only preview Day ${dayData.day}'s exercises and form videos here.`}
                 </p>
               </div>
             </div>
@@ -371,20 +402,21 @@ export default function FitnessDayModal({ dayData, isTodayWorkoutDone, todayDone
             >
               <CheckCircle2 size={18} /> View / Re-do Completed Workout
             </button>
-          ) : isScheduledForTomorrow ? (
-            <div className="flex flex-col sm:flex-row gap-2.5">
+          ) : isLockedFutureDay ? (
+            <div className="flex flex-col sm:flex-row items-center gap-2.5">
+              <div className="flex-1 w-full py-3 px-4 rounded-xl font-bold text-xs sm:text-sm bg-fit-surface2/80 text-fit-muted border border-fit-border flex items-center justify-center gap-2 cursor-not-allowed">
+                <Lock size={14} className="text-amber-500 shrink-0" />
+                <span>
+                  {isTodayWorkoutDone
+                    ? (isScheduledForTomorrow ? 'Locked Until Tomorrow (View Only)' : `Day ${dayData.day} Locked Today`)
+                    : `Complete Day ${nextIncompleteDay} to Unlock`}
+                </span>
+              </div>
               <button
                 onClick={onClose}
-                className="flex-1 py-3 px-4 rounded-xl font-bold text-xs sm:text-sm bg-fit-surface2 text-fit-text border border-fit-border hover:bg-fit-border transition-colors text-center cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3 rounded-xl font-extrabold text-xs sm:text-sm bg-fit-primary text-white hover:bg-fit-primary-dark transition-colors cursor-pointer"
               >
-                Rest Today (Recommended)
-              </button>
-              <button
-                onClick={handleStart}
-                className="flex-1 py-3 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 bg-fit-primary/15 text-fit-primary border border-fit-primary/40 hover:bg-fit-primary hover:text-white transition-all cursor-pointer"
-                title="Start next day early if desired"
-              >
-                <Play fill="currentColor" size={15} /> Start Day {dayData.day} Early
+                Close Preview
               </button>
             </div>
           ) : (

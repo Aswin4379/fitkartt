@@ -58,60 +58,78 @@ export default function FitnessAIPlan({ fitnessPlan }) {
     );
   }
 
+  const getLocalDateKey = (dateInput = new Date()) => {
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   // Helper to check if a date string/object is today in local time
   const isDateToday = (dateValue) => {
     if (!dateValue) return false;
     try {
-      const d = new Date(dateValue);
-      if (isNaN(d.getTime())) return false;
-      const today = new Date();
-      return (
-        d.getFullYear() === today.getFullYear() &&
-        d.getMonth() === today.getMonth() &&
-        d.getDate() === today.getDate()
-      );
+      return getLocalDateKey(dateValue) === getLocalDateKey(new Date());
     } catch {
       return false;
     }
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateKey(new Date());
 
-  const completedScheduleDays = (fitnessPlan.schedule || []).filter(s => s.isCompleted);
+  const scheduleList = fitnessPlan.schedule || [];
+  const activeWorkoutSchedule = scheduleList.filter(s => Array.isArray(s.exercises) && s.exercises.length > 0);
+  const completedScheduleDays = activeWorkoutSchedule.filter(s => s.isCompleted);
   const completedDays = completedScheduleDays.map(s => s.day);
   const maxCompletedDay = completedDays.length > 0 ? Math.max(...completedDays) : 0;
-  const nextIncompleteDay = (fitnessPlan.schedule || []).find(s => !s.isCompleted)?.day || 30;
+  const nextIncompleteDay = activeWorkoutSchedule.find(s => !s.isCompleted)?.day || null;
 
-  // Determine if a plan workout (or any workout) was completed today
+  const totalWorkoutDaysCount = activeWorkoutSchedule.length;
+  const completedWorkoutDaysCount = completedScheduleDays.length;
+  const remainingWorkoutDaysCount = Math.max(0, totalWorkoutDaysCount - completedWorkoutDaysCount);
+  const overallPlanPercent = totalWorkoutDaysCount > 0
+    ? Math.round((completedWorkoutDaysCount / totalWorkoutDaysCount) * 100)
+    : 0;
+
+  // Determine if a 30-day plan workout was completed today (strictly locks remaining future days for today)
   const dayCompletedToday = completedScheduleDays.find(s => isDateToday(s.completedAt));
-  const hasWorkoutLoggedToday = Boolean(
+  const hasPlanWorkoutLoggedToday = Boolean(
     dayCompletedToday ||
-    (user?.fitnessStats?.activity?.workoutsCompletedToday > 0 && user?.fitnessStats?.activity?.lastUpdatedDate === todayStr) ||
-    (user?.fitnessStats?.workoutStats?.lastWorkoutDate === todayStr) ||
-    (user?.fitnessStats?.workoutLogs?.[0] && (
-      isDateToday(user.fitnessStats.workoutLogs[0].completedAt) ||
-      user.fitnessStats.workoutLogs[0].date === todayStr
-    ))
+    user?.fitnessStats?.workoutLogs?.some(log =>
+      (isDateToday(log.completedAt) || log.date === todayStr) &&
+      /^Day\s+\d+:/i.test(log.workoutName || '')
+    )
   );
 
-  const isTodayWorkoutDone = Boolean(maxCompletedDay > 0 && (dayCompletedToday || hasWorkoutLoggedToday));
+  const isTodayWorkoutDone = Boolean(dayCompletedToday || (maxCompletedDay > 0 && hasPlanWorkoutLoggedToday));
   const todayDoneDay = dayCompletedToday?.day || maxCompletedDay;
 
-  // Determine currentDay
-  let currentDay = nextIncompleteDay;
+  // Determine currentDay (either active in-progress workout, today's finished day, or today's unlocked next day)
+  let currentDay = nextIncompleteDay || 30;
   if (activeWorkout?.planDay) {
     currentDay = activeWorkout.planDay;
   } else if (isTodayWorkoutDone) {
     currentDay = todayDoneDay;
   }
 
-  const currentDayData = fitnessPlan.schedule?.find(s => s.day === currentDay);
+  const currentDayData = scheduleList.find(s => s.day === currentDay);
   const isCurrentDayActive = Boolean(
     activeWorkout && (
       (activeWorkout.planDay === currentDay) ||
       (activeWorkout.name && activeWorkout.name.toLowerCase().includes(`day ${currentDay}:`))
     )
   );
+
+  // Active in-progress exercise counts (shown outside on card + banner)
+  const activeExercisesTotal = activeWorkout?.exercises?.length || 0;
+  const activeExercisesDone = activeWorkout?.exercises?.filter(
+    ex => ex.sets?.length > 0 && ex.sets.every(s => s.isCompleted)
+  ).length || 0;
+  const activeExercisesRemaining = Math.max(0, activeExercisesTotal - activeExercisesDone);
+  const activeSetsTotal = activeWorkout?.exercises?.reduce((sum, ex) => sum + (ex.sets?.length || 0), 0) || 0;
+  const activeSetsDone = activeWorkout?.exercises?.reduce(
+    (sum, ex) => sum + (ex.sets?.filter(s => s.isCompleted).length || 0),
+    0
+  ) || 0;
 
   const handleStartDay = (dayData) => {
     if (!dayData?.exercises || dayData.exercises.length === 0) return; // Rest day
@@ -132,9 +150,11 @@ export default function FitnessAIPlan({ fitnessPlan }) {
               <div className="text-xs font-black text-emerald-500 uppercase tracking-wider bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20 flex items-center gap-1.5 shadow-sm">
                 <CheckCircle2 size={13} /> Day {todayDoneDay} Done Today
               </div>
-              <span className="text-[11px] font-bold text-blue-500 bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-500/20 flex items-center gap-1">
-                <Clock size={11} /> Next: Day {todayDoneDay + 1} Tomorrow
-              </span>
+              {nextIncompleteDay && (
+                <span className="text-[11px] font-bold text-blue-500 bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-500/20 flex items-center gap-1">
+                  <Lock size={11} /> Next: Day {nextIncompleteDay} Unlocks Tomorrow
+                </span>
+              )}
             </div>
           ) : (
             <div className="text-xs font-bold text-[#2196f3] uppercase tracking-wider bg-[#2196f3]/10 px-3 py-1 rounded-full border border-[#2196f3]/20">
@@ -144,7 +164,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
 
           {isCurrentDayActive && (
             <span className="text-[11px] font-black text-fit-primary bg-fit-primary/10 border border-fit-primary/30 px-2.5 py-0.5 rounded-full flex items-center gap-1 animate-pulse">
-              <Activity size={12} /> IN PROGRESS
+              <Activity size={12} /> {activeExercisesDone}/{activeExercisesTotal} Done • {activeExercisesRemaining} Left
             </span>
           )}
         </div>
@@ -165,7 +185,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
               onClick={() => handleStartDay(currentDayData)}
               className="px-5 py-2 rounded-full text-sm font-extrabold hover:scale-105 transition-transform flex items-center justify-center gap-2 shadow-lg bg-fit-primary text-white shadow-glow animate-pulse"
             >
-              Resume Day {currentDay} <Play size={14} fill="currentColor" />
+              Resume Day {currentDay} ({activeExercisesDone}/{activeExercisesTotal}) <Play size={14} fill="currentColor" />
             </button>
           ) : isTodayWorkoutDone ? (
             <button 
@@ -173,7 +193,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
               className="px-5 py-2 rounded-full text-sm font-extrabold hover:scale-105 transition-all flex items-center justify-center gap-2 bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 shadow-sm"
               title="Today's workout completed! Click to view summary"
             >
-              <CheckCircle2 size={16} /> Today Completed 🎉 (Rest Day)
+              <CheckCircle2 size={16} /> Today Completed 🎉 (Rest Until Tomorrow)
             </button>
           ) : currentDayData && currentDayData.exercises.length > 0 ? (
             <button 
@@ -184,6 +204,46 @@ export default function FitnessAIPlan({ fitnessPlan }) {
             </button>
           ) : null}
         </div>
+      </div>
+
+      {/* Overall 30-Day Progress + Live Active Session Progress Bar */}
+      <div className="bg-fit-surface border border-fit-border rounded-2xl p-4 shadow-card space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-extrabold text-fit-text text-sm">
+              Program Progress: {completedWorkoutDaysCount} / {totalWorkoutDaysCount} Workouts Completed
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-bold">
+              {overallPlanPercent}% Done
+            </span>
+          </div>
+          <span className="font-bold text-fit-muted">
+            {remainingWorkoutDaysCount === 0
+              ? 'All workouts completed!'
+              : `${remainingWorkoutDaysCount} workout ${remainingWorkoutDaysCount === 1 ? 'day' : 'days'} remaining in 30-day plan`}
+          </span>
+        </div>
+
+        <div className="w-full h-2.5 bg-fit-surface2 rounded-full overflow-hidden border border-fit-border/60">
+          <div
+            className="h-full bg-gradient-to-r from-[#2196f3] to-emerald-500 transition-all duration-500 rounded-full"
+            style={{ width: `${overallPlanPercent}%` }}
+          />
+        </div>
+
+        {isCurrentDayActive && activeExercisesTotal > 0 && (
+          <div className="pt-2 border-t border-fit-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-fit-primary font-bold">
+              <Activity size={14} />
+              <span>
+                Day {currentDay} Active Progress: <strong>{activeExercisesDone} of {activeExercisesTotal} Exercises Completed</strong> ({activeSetsDone}/{activeSetsTotal} Sets)
+              </span>
+            </div>
+            <span className="font-extrabold text-amber-500">
+              {activeExercisesRemaining} {activeExercisesRemaining === 1 ? 'Exercise' : 'Exercises'} Left to Complete
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Priority Muscle Specialization Banner */}
@@ -208,12 +268,20 @@ export default function FitnessAIPlan({ fitnessPlan }) {
           
           const isCompleted = day.isCompleted;
           const isCompletedToday = isCompleted && isTodayWorkoutDone && day.day === todayDoneDay;
-          const isScheduledForTomorrow = isTodayWorkoutDone && day.day === todayDoneDay + 1;
-          const isTodayToWorkOut = !isTodayWorkoutDone && day.day === currentDay;
-          const isPast = day.day < currentDay;
-          const isFuture = day.day > currentDay;
           const isRest = !day.exercises || day.exercises.length === 0;
+          const isTodayToWorkOut = !isTodayWorkoutDone && !isCompleted && !isRest && day.day === nextIncompleteDay;
+          const isLockedFutureDay = !isCompleted && !isThisDayActive && !isRest && !isTodayToWorkOut;
+          const isScheduledForTomorrow = isLockedFutureDay && isTodayWorkoutDone && (day.day === todayDoneDay + 1 || day.day === nextIncompleteDay);
           const canView = !isRest;
+
+          const dayTotalEx = day.totalExercisesCount || day.exercises?.length || 0;
+          const dayDoneEx = isThisDayActive
+            ? activeExercisesDone
+            : isCompleted
+            ? (typeof day.completedExercisesCount === 'number' ? day.completedExercisesCount : dayTotalEx)
+            : 0;
+          const dayRemainingEx = Math.max(0, dayTotalEx - dayDoneEx);
+          const dayProgressPct = dayTotalEx > 0 ? Math.round((dayDoneEx / dayTotalEx) * 100) : 0;
 
           return (
             <div 
@@ -228,10 +296,8 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                   ? 'bg-fit-surface border-emerald-500/40 hover:border-emerald-500/70 shadow-sm'
                   : isScheduledForTomorrow
                   ? 'bg-fit-surface/90 border-blue-500/30 hover:border-blue-500/60'
-                  : isTodayToWorkOut && !isRest
+                  : isTodayToWorkOut
                   ? 'bg-gradient-to-b from-[#2196f3]/15 to-fit-surface border-[#2196f3]'
-                  : isPast && !isRest
-                  ? 'bg-fit-surface border-amber-500/30 hover:border-amber-500/50'
                   : isRest
                   ? 'bg-fit-surface2/60 border-fit-border/60 opacity-70'
                   : 'bg-fit-surface/80 border-fit-border opacity-90'
@@ -239,7 +305,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
             >
               {isThisDayActive ? (
                 <div className="absolute top-4 right-4 flex items-center gap-1 bg-fit-primary/20 border border-fit-primary/40 px-2 py-0.5 rounded-full text-fit-primary text-[10px] font-black animate-pulse">
-                  <Activity size={12} /> IN PROGRESS
+                  <Activity size={12} /> {dayDoneEx}/{dayTotalEx} DONE
                 </div>
               ) : isCompletedToday ? (
                 <div className="absolute top-4 right-4 flex items-center gap-1 bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 rounded-full text-emerald-500 text-[10px] font-black shadow-sm">
@@ -251,15 +317,11 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                 </div>
               ) : isScheduledForTomorrow ? (
                 <div className="absolute top-4 right-4 flex items-center gap-1 bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 rounded-full text-blue-500 text-[10px] font-bold">
-                  <Clock size={11} /> TOMORROW
+                  <Lock size={11} /> TOMORROW
                 </div>
-              ) : isPast && !day.isCompleted && !isRest ? (
-                <div className="absolute top-4 right-4 text-[10px] font-bold text-amber-500 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                  MISSED
-                </div>
-              ) : isFuture ? (
-                <div className="absolute top-4 right-4 text-[10px] font-semibold text-fit-muted">
-                  DAY {day.day}
+              ) : isLockedFutureDay ? (
+                <div className="absolute top-4 right-4 flex items-center gap-1 text-[10px] font-bold text-fit-muted bg-fit-surface2 border border-fit-border px-2 py-0.5 rounded-full">
+                  <Lock size={10} /> LOCKED
                 </div>
               ) : null}
 
@@ -269,7 +331,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                 }`}>
                   Day {day.day}
                 </div>
-                <h4 className="text-lg font-extrabold text-fit-text leading-tight">
+                <h4 className="text-lg font-extrabold text-fit-text leading-tight pr-12">
                   {day.focus}
                 </h4>
                 {day.exercises?.some(e => e.isPriority) && (
@@ -280,8 +342,39 @@ export default function FitnessAIPlan({ fitnessPlan }) {
               </div>
 
               <div className="mt-auto">
-                <div className="text-sm text-fit-muted mb-4">
-                  {isRest ? 'Take a break and recover.' : `${day.exercises.length} Exercises`}
+                <div className="text-xs text-fit-muted mb-3 space-y-1.5">
+                  {isRest ? (
+                    <span>Take a break and recover.</span>
+                  ) : isThisDayActive ? (
+                    <>
+                      <div className="flex items-center justify-between font-bold text-fit-text">
+                        <span>{dayDoneEx} / {dayTotalEx} Done</span>
+                        <span className="text-amber-500">{dayRemainingEx} Remaining</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-fit-surface2 rounded-full overflow-hidden">
+                        <div className="h-full bg-fit-primary transition-all" style={{ width: `${dayProgressPct}%` }} />
+                      </div>
+                    </>
+                  ) : isCompleted ? (
+                    <>
+                      <div className="flex items-center justify-between font-semibold">
+                        <span className="text-emerald-600 dark:text-emerald-400">{dayDoneEx} / {dayTotalEx} Exercises Done</span>
+                        {dayRemainingEx > 0 && <span className="text-amber-500">{dayRemainingEx} Left</span>}
+                      </div>
+                      <div className="w-full h-1.5 bg-fit-surface2 rounded-full overflow-hidden">
+                        <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${dayProgressPct}%` }} />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between">
+                      <span>{day.exercises.length} Exercises</span>
+                      {isLockedFutureDay && (
+                        <span className="text-[11px] font-semibold text-blue-500">
+                          {isScheduledForTomorrow ? 'View Only Today' : 'Preview Only'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {isRest ? (
@@ -296,7 +389,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                     onClick={(e) => { e.stopPropagation(); handleStartDay(day); }}
                     className="w-full py-2.5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 bg-fit-primary text-white shadow-glow animate-pulse hover:scale-[1.02] transition-all"
                   >
-                    <Play size={14} fill="currentColor" /> Resume Workout
+                    <Play size={14} fill="currentColor" /> Resume ({dayDoneEx}/{dayTotalEx} Done)
                   </button>
                 ) : isCompleted ? (
                   <button 
@@ -310,7 +403,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                     onClick={(e) => { e.stopPropagation(); handleStartDay(day); }}
                     className="w-full py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 bg-fit-surface2 hover:bg-fit-border text-fit-text border border-blue-500/30 hover:border-blue-500/60 transition-colors"
                   >
-                    <Info size={14} className="text-blue-500" /> Scheduled Tomorrow
+                    <Lock size={13} className="text-blue-500" /> View Tomorrow&apos;s Plan
                   </button>
                 ) : isTodayToWorkOut ? (
                   <button 
@@ -322,9 +415,9 @@ export default function FitnessAIPlan({ fitnessPlan }) {
                 ) : (
                   <button 
                     onClick={(e) => { e.stopPropagation(); handleStartDay(day); }}
-                    className="w-full py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 bg-fit-surface2 hover:bg-fit-border text-fit-text border border-fit-border transition-colors"
+                    className="w-full py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-1.5 bg-fit-surface2 hover:bg-fit-border text-fit-muted border border-fit-border transition-colors"
                   >
-                    <Info size={14} /> View Workout
+                    <Lock size={13} /> View Schedule (Locked)
                   </button>
                 )}
               </div>
@@ -338,6 +431,7 @@ export default function FitnessAIPlan({ fitnessPlan }) {
           dayData={selectedDay} 
           isTodayWorkoutDone={isTodayWorkoutDone}
           todayDoneDay={todayDoneDay}
+          nextIncompleteDay={nextIncompleteDay}
           onClose={() => setSelectedDay(null)} 
         />
       )}

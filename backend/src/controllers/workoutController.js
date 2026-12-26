@@ -40,6 +40,28 @@ export const saveWorkoutSession = async (req, res) => {
   try {
     const { name, exercises, durationSeconds, caloriesBurned, startTime, endTime } = req.body;
     
+    // Validate that at least 1 set was completed before finishing a workout
+    let totalSetsCount = 0;
+    let completedSetsCount = 0;
+    let completedExercisesCount = 0;
+    const totalExercisesCount = Array.isArray(exercises) ? exercises.length : 0;
+
+    (exercises || []).forEach(ex => {
+      const sets = Array.isArray(ex.sets) ? ex.sets : [];
+      totalSetsCount += sets.length;
+      const doneForEx = sets.filter(s => s.isCompleted).length;
+      completedSetsCount += doneForEx;
+      if (sets.length > 0 && doneForEx === sets.length) {
+        completedExercisesCount += 1;
+      }
+    });
+
+    if (completedSetsCount === 0) {
+      return res.status(400).json({
+        message: 'Complete at least 1 exercise set before finishing your workout.'
+      });
+    }
+
     // 1. Calculate volume and muscle groups
     let totalVolume = 0;
     const muscleGroups = new Set();
@@ -129,14 +151,43 @@ export const saveWorkoutSession = async (req, res) => {
     user.fitnessStats.muscleRecovery.lastUpdated = new Date();
 
 
-    // 2. Update AI Plan if this was a scheduled day
-    const dayMatch = name.match(/Day (\d+):/i) || (req.body.planDay ? [null, req.body.planDay] : null);
+    // 2. Update AI Plan if this was a scheduled day (strict sequential + 1 plan day per calendar day)
+    const dayMatch = (name || '').match(/Day (\d+):/i) || (req.body.planDay ? [null, req.body.planDay] : null);
     if (dayMatch && user.fitnessStats.fitnessPlan?.schedule) {
       const dayNum = parseInt(dayMatch[1]);
-      const scheduleDay = user.fitnessStats.fitnessPlan.schedule.find(s => s.day === dayNum);
+      const schedule = user.fitnessStats.fitnessPlan.schedule;
+      const scheduleDay = schedule.find(s => s.day === dayNum);
       if (scheduleDay && !scheduleDay.isCompleted) {
+        const now = new Date();
+        const anotherDoneToday = schedule.find(s =>
+          s.day !== dayNum &&
+          s.isCompleted &&
+          s.completedAt &&
+          new Date(s.completedAt).toDateString() === now.toDateString()
+        );
+        if (anotherDoneToday) {
+          return res.status(400).json({
+            message: `Day ${anotherDoneToday.day} is already completed today. Day ${dayNum} unlocks tomorrow.`
+          });
+        }
+        const earlierIncomplete = schedule.find(s =>
+          s.day < dayNum &&
+          !s.isCompleted &&
+          Array.isArray(s.exercises) &&
+          s.exercises.length > 0
+        );
+        if (earlierIncomplete) {
+          return res.status(400).json({
+            message: `Complete Day ${earlierIncomplete.day} before starting Day ${dayNum}.`
+          });
+        }
+
         scheduleDay.isCompleted = true;
-        scheduleDay.completedAt = new Date();
+        scheduleDay.completedAt = now;
+        scheduleDay.completedExercisesCount = completedExercisesCount;
+        scheduleDay.totalExercisesCount = totalExercisesCount;
+        scheduleDay.completedSetsCount = completedSetsCount;
+        scheduleDay.totalSetsCount = totalSetsCount;
       }
     }
 
@@ -182,13 +233,6 @@ export const saveWorkoutSession = async (req, res) => {
     if (!Array.isArray(user.fitnessStats.workoutLogs)) {
       user.fitnessStats.workoutLogs = [];
     }
-
-    let completedSetsCount = 0;
-    exercises?.forEach(ex => {
-      ex.sets?.forEach(s => {
-        if (s.isCompleted) completedSetsCount++;
-      });
-    });
 
     user.fitnessStats.workoutLogs.unshift({
       id: savedSession._id.toString(),

@@ -234,6 +234,10 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
 
   
   const handleFinish = async () => {
+    if (totalCompletedSets === 0) {
+      setSaveError('Complete at least 1 exercise/set before finishing your workout.');
+      return;
+    }
     // Check if any exercises have incomplete sets
     const hasIncomplete = activeWorkout.exercises.some(ex => ex.sets.some(s => !s.isCompleted));
     if (hasIncomplete) {
@@ -266,9 +270,15 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
   };
 
   const allSetsCompleted = currentExercise.sets.every(s => s.isCompleted);
+  const totalExercisesCount = activeWorkout.exercises.length;
+  const completedExercisesCount = activeWorkout.exercises.filter(
+    ex => ex.sets?.length > 0 && ex.sets.every(s => s.isCompleted)
+  ).length;
+  const remainingExercisesCount = Math.max(0, totalExercisesCount - completedExercisesCount);
   const totalCompletedSets = activeWorkout.exercises.reduce((sum, ex) => sum + ex.sets.filter(s => s.isCompleted).length, 0);
   const totalSets = activeWorkout.exercises.reduce((sum, ex) => sum + ex.sets.length, 0);
   const progressPercent = Math.round((totalCompletedSets / totalSets) * 100) || 0;
+  const canFinishWorkout = totalCompletedSets > 0;
 
   const getExerciseType = (ex) => {
     const name = ex.name?.toLowerCase() || '';
@@ -381,10 +391,14 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
             </div>
             <div className="min-w-0">
               <h1 className="font-extrabold text-base sm:text-lg tracking-tight leading-snug text-fit-text line-clamp-2">{activeWorkout.name}</h1>
-              <div className="text-fit-primary font-mono text-xs sm:text-sm flex items-center gap-1.5 opacity-90 mt-0.5">
-                <Clock size={13} /> {formatTime(duration)}
-                <span className="text-fit-muted mx-1">|</span>
+              <div className="text-fit-primary font-mono text-xs sm:text-sm flex flex-wrap items-center gap-1.5 opacity-90 mt-0.5">
+                <span className="inline-flex items-center gap-1"><Clock size={13} /> {formatTime(duration)}</span>
+                <span className="text-fit-muted">|</span>
                 <span className="text-amber-500 font-bold">{progressPercent}%</span>
+                <span className="text-fit-muted hidden sm:inline">|</span>
+                <span className="text-fit-muted text-[11px] font-sans font-semibold hidden sm:inline">
+                  {completedExercisesCount}/{totalExercisesCount} Exercises ({remainingExercisesCount} Left)
+                </span>
               </div>
             </div>
           </div>
@@ -399,11 +413,28 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
             <button onClick={onSwitchTheme} className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-fit-surface2 flex items-center justify-center text-fit-muted hover:text-fit-text hover:bg-fit-surface transition-colors border border-fit-border" title="Switch Theme">
               <Smartphone size={18} />
             </button>
-            <button onClick={handleFinish} className="bg-fit-primary text-white px-4 sm:px-5 py-2 rounded-full font-extrabold text-xs sm:text-sm hover:scale-105 transition-transform shadow-glow">
+            <button
+              onClick={handleFinish}
+              disabled={!canFinishWorkout}
+              title={canFinishWorkout ? 'Finish & save workout' : 'Complete at least 1 set to enable Finish'}
+              className={`px-4 sm:px-5 py-2 rounded-full font-extrabold text-xs sm:text-sm transition-all ${
+                canFinishWorkout
+                  ? 'bg-fit-primary text-white hover:scale-105 shadow-glow cursor-pointer'
+                  : 'bg-fit-surface2 text-fit-muted border border-fit-border opacity-55 cursor-not-allowed'
+              }`}
+            >
               Finish
             </button>
           </div>
         </div>
+
+        {/* Helpful notice when 0 sets have been completed */}
+        {!canFinishWorkout && (
+          <div className="px-4 py-1.5 bg-amber-500/10 border-t border-amber-500/20 text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-between gap-2">
+            <span>Complete at least 1 set to unlock Finish</span>
+            <span className="font-mono">{completedExercisesCount}/{totalExercisesCount} Exercises • {remainingExercisesCount} Left</span>
+          </div>
+        )}
 
         {/* Pinned Bottom Progress Bar */}
         <div className="w-full h-1 bg-fit-surface2 overflow-hidden">
@@ -797,6 +828,10 @@ export default function FitnessActiveWorkoutPremium({ onSwitchTheme }) {
             </p>
             
             <div className="bg-fit-surface2 border border-fit-border rounded-2xl p-4 mb-6 text-left text-xs text-fit-muted space-y-2">
+              <div className="flex justify-between text-fit-text font-semibold">
+                <span>Exercises Done / Left:</span>
+                <span className="text-fit-primary font-bold">{completedExercisesCount} Done • {remainingExercisesCount} Remaining (of {totalExercisesCount})</span>
+              </div>
               <div className="flex justify-between text-fit-text font-semibold">
                 <span>Completed Sets:</span>
                 <span className="text-fit-primary font-bold">{totalCompletedSets} / {totalSets} sets</span>
